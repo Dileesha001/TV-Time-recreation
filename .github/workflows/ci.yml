@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, Clippy, Test, WASM Size
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test --workspace
+
+      - name: Build WASM release
+        run: cargo build -p cue-app --target wasm32-unknown-unknown --release
+
+      - name: Check WASM bundle size
+        run: |
+          WASM_FILE="target/wasm32-unknown-unknown/release/cue-app.wasm"
+          if [ ! -f "$WASM_FILE" ]; then
+            echo "WASM binary not found at $WASM_FILE"
+            exit 1
+          fi
+          gzip -k -f -9 "$WASM_FILE"
+          SIZE_BYTES=$(wc -c < "${WASM_FILE}.gz")
+          SIZE_KB=$((SIZE_BYTES / 1024))
+          echo "Compressed WASM size: ${SIZE_BYTES} bytes (${SIZE_KB} KB)"
+          WARN_LIMIT=1572864
+          FAIL_LIMIT=3145728
+          if [ "$SIZE_BYTES" -gt "$FAIL_LIMIT" ]; then
+            echo "::error::Compressed WASM bundle (${SIZE_BYTES} bytes) exceeds hard limit of 3 MB (${FAIL_LIMIT} bytes)."
+            exit 1
+          elif [ "$SIZE_BYTES" -gt "$WARN_LIMIT" ]; then
+            echo "::warning::Compressed WASM bundle (${SIZE_BYTES} bytes) exceeds 1.5 MB target (${WARN_LIMIT} bytes)."
+          fi
+

@@ -1,0 +1,10 @@
+[package]
+name = "cue-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cue-core = { path = "../cue-core" }
+cue-tmdb = { path = "../cue-tmdb" }
+dioxus = { version = "0.7", features = ["web"] }

@@ -1,0 +1,10 @@
+/target/
+/dist/
+.wrangler/
+.dev.vars
+.env
+node_modules/
+**/*.rs.bk
+.DS_Store
+Thumbs.db
+

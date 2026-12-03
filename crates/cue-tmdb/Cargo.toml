@@ -1,0 +1,9 @@
+[package]
+name = "cue-tmdb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cue-core = { path = "../cue-core" }
+
