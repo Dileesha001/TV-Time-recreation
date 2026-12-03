@@ -89,7 +89,7 @@ Goal: all logic exists and is tested before any real UI.
 - [x] **1.1 Define domain types** `[AI]` M
   - `Title` (kind: Tv or Movie), `Episode`, `TrackedTitle` (state: Watching, Planned, Completed, Paused, Dropped), `WatchedEpisode`, `Settings`. Derive `serde` Serialize/Deserialize.
   - Done when: types compile and round-trip through JSON in tests.
-- [ ] **1.2 Storage trait** `[AI]` M
+- [x] **1.2 Storage trait** `[AI]` M
   - An async `Store` trait (get/put/list/delete for each entity) plus an in-memory implementation for tests.
   - Done when: the same test suite can run against any `Store`.
 - [ ] **1.3 Up Next algorithm** `[AI]` L

@@ -9,4 +9,5 @@ chrono = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
+futures-executor = { workspace = true }
 serde_json = { workspace = true }

@@ -483,6 +483,7 @@ name = "cue-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "futures-executor",
  "serde",
  "serde_json",
 ]
