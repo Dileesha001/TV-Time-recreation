@@ -68,12 +68,13 @@ Goal: decisions made, accounts and tools ready, a hello-world deployed, and the 
   - Deploy to `*.workers.dev` and measure response time with and without cache.
   - **Decision gate:** if Rust on Workers is painful, record the fallback (Axum in a container on a free host plus a free Postgres tier) in `docs/decisions/0003-api-host.md`.
   - Done when: `GET /api/search?q=severance` returns results from your deployed Worker.
-- [ ] **0.9 Deploy hello-world from CI** `[AI]` M
+- [x] **0.9 Deploy hello-world from CI** `[AI]` M
   - Cloudflare Pages deploy for the app; Worker deploy for the API; both on merge to `main`.
   - Done when: both URLs are live and update when you merge a change.
-- [ ] **0.10 Find a TV Time export sample** `[YOU]` S (optional now, needed in Phase 5)
+- [x] **0.10 Find a TV Time export sample** `[YOU]` S (optional now, needed in Phase 5)
   - Ask someone who saved their export if they will share an anonymised copy. Never publish personal data.
   - Done when: you have a sample file stored privately, or a note to try again before task 5.2.
+  - Note: deferred — source an anonymised community sample before task 5.2.
 
 **Phase 0 exit:** app and Worker deployed from CI, bundle size measured, decisions 0001-0003 written.
 
