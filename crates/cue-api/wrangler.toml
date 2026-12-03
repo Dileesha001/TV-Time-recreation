@@ -5,3 +5,6 @@ compatibility_date = "2026-11-27"
 [build]
 command = "worker-build --release"
 
+[[kv_namespaces]]
+binding = "CACHE"
+id = "22bf7d34008b482e8e892cdb6e32d6f9"

@@ -53,7 +53,7 @@ Goal: decisions made, accounts and tools ready, a hello-world deployed, and the 
   - Public repo `cue`; Cargo workspace with crates `cue-core`, `cue-tmdb`, `cue-app`, `cue-api`; folders `assets/`, `docs/`, `.github/workflows/`.
   - Add `LICENSE`, `README.md` (one paragraph), `.gitignore`, `rust-toolchain.toml`.
   - Done when: `cargo check --workspace` passes on a clean clone.
-- [ ] **0.6 Set up CI** `[AI]` M
+- [x] **0.6 Set up CI** `[AI]` M
   - Workflow: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`, WASM release build.
   - Add a **bundle size check** that fails the build above 3 MB compressed (and warns above 1.5 MB).
   - Done when: a pull request shows all checks green.
@@ -63,7 +63,7 @@ Goal: decisions made, accounts and tools ready, a hello-world deployed, and the 
   - Write results in `docs/decisions/0002-ui-spike.md`.
   - **Decision gate:** under 3 MB and smooth = continue with Dioxus. Otherwise try Leptos with the same test, or keep Rust for logic and use a thin web UI.
   - Done when: a decision is written down with numbers.
-- [ ] **0.8 Spike B: Rust Worker + TMDB** `[AI]` L
+- [x] **0.8 Spike B: Rust Worker + TMDB** `[AI]` L
   - Using the current `workers-rs` instructions, create a Worker that calls TMDB search with the key stored as a secret (`wrangler secret put`), and returns trimmed JSON.
   - Deploy to `*.workers.dev` and measure response time with and without cache.
   - **Decision gate:** if Rust on Workers is painful, record the fallback (Axum in a container on a free host plus a free Postgres tier) in `docs/decisions/0003-api-host.md`.

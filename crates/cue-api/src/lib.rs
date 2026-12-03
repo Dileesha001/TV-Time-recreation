@@ -172,16 +172,19 @@ async fn handle_search(req: Request, ctx: RouteContext<Context>) -> Result<Respo
     let cache = Cache::default();
     if let Ok(Some(mut cached)) = cache.get(&canonical_key, false).await {
         let bytes = cached.bytes().await?;
-        let mut resp = Response::from_bytes(bytes)?;
-        let headers = Headers::new();
-        headers.set("Content-Type", "application/json")?;
-        headers.set(
-            "Cache-Control",
-            &format!("public, max-age={SEARCH_CACHE_TTL_SECS}"),
-        )?;
-        headers.set("X-Cue-Cache", "HIT")?;
-        resp = resp.with_headers(headers);
-        return Ok(resp);
+        return build_cached_json_response(bytes, "HIT-EDGE");
+    }
+
+    let kv = ctx.kv("CACHE").ok();
+    let kv_key = format!("search:v1:{}", query.to_lowercase());
+    if let Some(ref kv_store) = kv
+        && let Ok(Some(cached_json)) = kv_store
+            .get(&kv_key)
+            .cache_ttl(u64::from(SEARCH_CACHE_TTL_SECS))
+            .text()
+            .await
+    {
+        return build_cached_json_response(cached_json.into_bytes(), "HIT-KV");
     }
 
     let token = match ctx.secret("TMDB_READ_ACCESS_TOKEN") {
@@ -241,22 +244,47 @@ async fn handle_search(req: Request, ctx: RouteContext<Context>) -> Result<Respo
     };
 
     let trimmed = trim_tmdb_search(query, tmdb_payload);
-    let mut resp = Response::from_json(&trimmed)?;
-    resp.headers_mut().set(
+    let json_text = match serde_json::to_string(&trimmed) {
+        Ok(s) => s,
+        Err(_) => return json_error(500, "internal_error", "Failed to serialize search results."),
+    };
+    let mut resp = build_cached_json_response(json_text.clone().into_bytes(), "MISS")?;
+
+    let edge_resp = resp.cloned().ok();
+    ctx.data.wait_until(async move {
+        if let Some(resp_to_cache) = edge_resp
+            && let Err(err) = cache.put(canonical_key, resp_to_cache).await
+        {
+            console_error!("Failed to store edge cache entry: {err}");
+        }
+        if let Some(kv_store) = kv {
+            match kv_store.put(&kv_key, json_text) {
+                Ok(builder) => {
+                    if let Err(err) = builder
+                        .expiration_ttl(u64::from(SEARCH_CACHE_TTL_SECS))
+                        .execute()
+                        .await
+                    {
+                        console_error!("Failed to store KV cache entry: {err}");
+                    }
+                }
+                Err(err) => console_error!("Failed to prepare KV put: {err}"),
+            }
+        }
+    });
+
+    Ok(resp)
+}
+
+fn build_cached_json_response(bytes: Vec<u8>, cache_status: &str) -> Result<Response> {
+    let headers = Headers::new();
+    headers.set("Content-Type", "application/json")?;
+    headers.set(
         "Cache-Control",
         &format!("public, max-age={SEARCH_CACHE_TTL_SECS}"),
     )?;
-    resp.headers_mut().set("X-Cue-Cache", "MISS")?;
-
-    if let Ok(resp_to_cache) = resp.cloned() {
-        ctx.data.wait_until(async move {
-            if let Err(err) = cache.put(canonical_key, resp_to_cache).await {
-                console_error!("Failed to cache search response: {err}");
-            }
-        });
-    }
-
-    Ok(resp)
+    headers.set("X-Cue-Cache", cache_status)?;
+    Ok(Response::from_bytes(bytes)?.with_headers(headers))
 }
 
 #[cfg(test)]
