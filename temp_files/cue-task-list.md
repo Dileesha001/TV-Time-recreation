@@ -96,7 +96,7 @@ Goal: all logic exists and is tested before any real UI.
   - For each Watching title return the earliest unwatched episode that has aired, ignoring season 0; if none, return Caught up with the next air date.
   - Write tests for every case in Appendix E before the implementation.
   - Done when: all Appendix E cases pass.
-- [ ] **1.4 Watch operations** `[AI]` M
+- [x] **1.4 Watch operations** `[AI]` M
   - Mark episode, mark season, **mark everything up to here**, mark whole show, unmark. Each returns a change set so the UI can offer **Undo**.
   - Done when: operations are idempotent and undo restores exact prior state (tested).
 - [ ] **1.5 Progress calculation** `[AI]` S
