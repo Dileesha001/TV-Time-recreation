@@ -1,0 +1,7 @@
+name = "cue-api"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-11-27"
+
+[build]
+command = "worker-build --release"
+
