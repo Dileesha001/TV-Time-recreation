@@ -99,7 +99,7 @@ Goal: all logic exists and is tested before any real UI.
 - [x] **1.4 Watch operations** `[AI]` M
   - Mark episode, mark season, **mark everything up to here**, mark whole show, unmark. Each returns a change set so the UI can offer **Undo**.
   - Done when: operations are idempotent and undo restores exact prior state (tested).
-- [ ] **1.5 Progress calculation** `[AI]` S
+- [x] **1.5 Progress calculation** `[AI]` S
   - Watched of total aired (excluding specials and unaired); percent; "caught up".
   - Done when: tests cover all-watched, none-watched, partial seasons.
 - [ ] **1.6 Export and import formats** `[AI]` M

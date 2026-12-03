@@ -1,11 +1,16 @@
 //! Core domain types, storage abstraction, Up Next logic, watch operations, progress calculation, and export/import for Cue.
 
 pub mod model;
+pub mod progress;
 pub mod store;
 pub mod up_next;
 pub mod watch;
 
 pub use model::*;
+pub use progress::{
+    Progress, SeasonProgress, calculate_all_seasons_progress, calculate_season_progress,
+    calculate_show_progress, calculate_title_progress, get_title_progress,
+};
 pub use store::{MemoryStore, Store, StoreError, StoreResult};
 pub use up_next::{
     TitleUpNext, UpNextSummary, compute_up_next_from_store, evaluate_title_up_next, has_aired,
