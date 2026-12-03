@@ -86,7 +86,7 @@ Goal: all logic exists and is tested before any real UI.
 
 ### Domain logic (`cue-core`)
 
-- [ ] **1.1 Define domain types** `[AI]` M
+- [x] **1.1 Define domain types** `[AI]` M
   - `Title` (kind: Tv or Movie), `Episode`, `TrackedTitle` (state: Watching, Planned, Completed, Paused, Dropped), `WatchedEpisode`, `Settings`. Derive `serde` Serialize/Deserialize.
   - Done when: types compile and round-trip through JSON in tests.
 - [ ] **1.2 Storage trait** `[AI]` M
