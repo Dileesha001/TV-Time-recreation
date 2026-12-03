@@ -92,7 +92,7 @@ Goal: all logic exists and is tested before any real UI.
 - [x] **1.2 Storage trait** `[AI]` M
   - An async `Store` trait (get/put/list/delete for each entity) plus an in-memory implementation for tests.
   - Done when: the same test suite can run against any `Store`.
-- [ ] **1.3 Up Next algorithm** `[AI]` L
+- [x] **1.3 Up Next algorithm** `[AI]` L
   - For each Watching title return the earliest unwatched episode that has aired, ignoring season 0; if none, return Caught up with the next air date.
   - Write tests for every case in Appendix E before the implementation.
   - Done when: all Appendix E cases pass.
