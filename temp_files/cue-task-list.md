@@ -102,7 +102,7 @@ Goal: all logic exists and is tested before any real UI.
 - [x] **1.5 Progress calculation** `[AI]` S
   - Watched of total aired (excluding specials and unaired); percent; "caught up".
   - Done when: tests cover all-watched, none-watched, partial seasons.
-- [ ] **1.6 Export and import formats** `[AI]` M
+- [x] **1.6 Export and import formats** `[AI]` M
   - Versioned JSON (`cue-export` v1) containing everything you own; CSV with columns title, kind, tmdb_id, season, episode, watched_at.
   - Done when: export then import reproduces identical data (round-trip test).
 - [ ] **1.7 Date and time handling** `[AI]` S
