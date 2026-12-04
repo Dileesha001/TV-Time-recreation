@@ -105,7 +105,7 @@ Goal: all logic exists and is tested before any real UI.
 - [x] **1.6 Export and import formats** `[AI]` M
   - Versioned JSON (`cue-export` v1) containing everything you own; CSV with columns title, kind, tmdb_id, season, episode, watched_at.
   - Done when: export then import reproduces identical data (round-trip test).
-- [ ] **1.7 Date and time handling** `[AI]` S
+- [x] **1.7 Date and time handling** `[AI]` S
   - Pick one time crate that works in WASM and native. Compare air dates in the user's local date; missing air date means unaired.
   - Done when: tests cover midnight, time zones and missing dates.
 - [ ] **1.8 Property tests** `[AI]` M

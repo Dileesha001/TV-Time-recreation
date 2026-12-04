@@ -1,9 +1,11 @@
-//! Core domain types, storage abstraction, Up Next logic, watch operations, progress calculation, and export/import for Cue.
+//! Core domain types, storage abstraction, Up Next logic, watch operations, progress calculation,
+//! date/time helpers, and export/import for Cue.
 
 pub mod export;
 pub mod model;
 pub mod progress;
 pub mod store;
+pub mod time;
 pub mod up_next;
 pub mod watch;
 
@@ -19,10 +21,11 @@ pub use progress::{
     calculate_show_progress, calculate_title_progress, get_title_progress,
 };
 pub use store::{MemoryStore, Store, StoreError, StoreResult};
-pub use up_next::{
-    TitleUpNext, UpNextSummary, compute_up_next_from_store, evaluate_title_up_next, has_aired,
-    local_date,
+pub use time::{
+    days_until_air_date, has_aired, is_airing_today, local_date, local_date_from_utc_minutes,
+    offset_from_js_timezone_offset, offset_from_utc_minutes, parse_air_date,
 };
+pub use up_next::{TitleUpNext, UpNextSummary, compute_up_next_from_store, evaluate_title_up_next};
 pub use watch::{
     WatchChangeSet, mark_episode, mark_movie, mark_season, mark_show, mark_up_to, rewatch_episode,
     undo_watch_change, unmark_episode, unmark_movie, unmark_season, unmark_show,

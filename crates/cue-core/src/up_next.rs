@@ -3,24 +3,13 @@
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono::NaiveDate;
 
 use crate::model::{
     Episode, Title, TitleId, TitleKind, TrackedTitle, TrackingState, WatchedEpisode,
 };
 use crate::store::{Store, StoreResult};
-
-/// Converts a UTC timestamp into the user's local calendar date for `offset`.
-pub fn local_date(now_utc: DateTime<Utc>, offset: FixedOffset) -> NaiveDate {
-    now_utc.with_timezone(&offset).date_naive()
-}
-
-/// Returns `true` when `air_date` is known and on or before `today`.
-///
-/// Missing air dates are treated as unaired.
-pub fn has_aired(air_date: Option<NaiveDate>, today: NaiveDate) -> bool {
-    matches!(air_date, Some(date) if date <= today)
-}
+pub use crate::time::{has_aired, local_date};
 
 /// Per-title Up Next evaluation result.
 #[derive(Debug, Clone, PartialEq, Eq)]
