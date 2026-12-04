@@ -108,7 +108,7 @@ Goal: all logic exists and is tested before any real UI.
 - [x] **1.7 Date and time handling** `[AI]` S
   - Pick one time crate that works in WASM and native. Compare air dates in the user's local date; missing air date means unaired.
   - Done when: tests cover midnight, time zones and missing dates.
-- [ ] **1.8 Property tests** `[AI]` M
+- [x] **1.8 Property tests** `[AI]` M
   - Use `proptest` for: operations are idempotent, undo is exact, export/import round-trips, Up Next never returns a watched episode.
   - Done when: property tests run in CI.
 

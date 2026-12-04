@@ -94,7 +94,9 @@ pub fn evaluate_title_up_next(
         .filter(|ep| ep.title_id == title_id && !ep.is_special())
         .cloned()
         .collect();
-    non_special.sort_by_key(|ep| (ep.season, ep.number));
+    // If duplicate (season, number) records are passed, prefer entries with a known air_date
+    // (and the earliest air_date) before deduplicating.
+    non_special.sort_by_key(|ep| (ep.season, ep.number, ep.air_date.is_none(), ep.air_date));
     non_special.dedup_by_key(|ep| (ep.season, ep.number));
 
     let watched_set: BTreeSet<(u32, u32)> = watched

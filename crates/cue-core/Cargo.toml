@@ -11,3 +11,4 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 futures-executor = { workspace = true }
+proptest = { workspace = true }

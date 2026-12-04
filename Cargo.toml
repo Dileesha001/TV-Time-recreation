@@ -16,6 +16,7 @@ repository = "https://github.com/Dileesha001/TV-Time-recreation"
 [workspace.dependencies]
 chrono = { version = "0.4", default-features = false, features = ["serde", "alloc"] }
 futures-executor = "0.3"
+proptest = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
