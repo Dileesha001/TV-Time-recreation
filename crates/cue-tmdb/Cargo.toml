@@ -6,4 +6,5 @@ license.workspace = true
 
 [dependencies]
 cue-core = { path = "../cue-core" }
-
+serde = { workspace = true }
+serde_json = { workspace = true }
