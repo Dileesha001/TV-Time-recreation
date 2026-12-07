@@ -536,7 +536,10 @@ dependencies = [
 name = "cue-tmdb"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "cue-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

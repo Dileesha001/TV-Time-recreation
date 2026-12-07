@@ -117,7 +117,7 @@ Goal: all logic exists and is tested before any real UI.
 - [x] **1.9 Response types** `[AI]` M
   - Tolerant types for: search/multi, TV details, movie details, season details, trending, configuration (image base URL). Make nearly every field optional.
   - Done when: deserialising a trimmed sample for each endpoint works.
-- [ ] **1.10 Mapping to core types** `[AI]` M
+- [x] **1.10 Mapping to core types** `[AI]` M
   - Convert TMDB types into `Title` and `Episode`; handle missing posters, missing air dates, specials.
   - Done when: mapping has unit tests for the odd cases.
 - [ ] **1.11 Hand-written test fixtures** `[AI]` S

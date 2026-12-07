@@ -1,6 +1,12 @@
 //! TMDB API response types and mapping to `cue-core` domain types.
 
+pub mod mapping;
 pub mod types;
+
+pub use mapping::{
+    MappingError, map_episode, map_movie_details, map_movie_summary, map_season_episodes,
+    map_tv_details, map_tv_summary,
+};
 
 pub use types::{
     TmdbConfiguration, TmdbEpisode, TmdbGenre, TmdbImageConfig, TmdbMediaSummary, TmdbMovieDetails,
