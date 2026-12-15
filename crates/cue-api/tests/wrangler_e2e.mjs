@@ -1,0 +1,510 @@
+// End-to-end tests for `cue-api` running inside `wrangler dev` against a local mock TMDB server.
+// Uses only Node.js built-in modules and the hand-written fixtures in `crates/cue-tmdb/tests/fixtures`.
+
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const API_CRATE_DIR = path.resolve(__dirname, "..");
+const FIXTURES_DIR = path.resolve(API_CRATE_DIR, "../cue-tmdb/tests/fixtures");
+
+const ALLOWED_ORIGIN = "https://cue-app.pages.dev";
+const DISALLOWED_ORIGIN = "https://evil.example";
+const FALLBACK_TEST_TOKEN = "test-secret-never-leak";
+
+function readFixture(name) {
+  return fs.readFileSync(path.join(FIXTURES_DIR, name), "utf8");
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const address = srv.address();
+      if (!address || typeof address === "string") {
+        srv.close(() => reject(new Error("Could not determine free port")));
+        return;
+      }
+      const { port } = address;
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function startMockTmdbServer() {
+  const fixtures = {
+    "/search/multi": readFixture("search_multi.json"),
+    "/tv/1001": readFixture("tv_details.json"),
+    "/movie/2001": readFixture("movie_details.json"),
+    "/tv/1001/season/1": readFixture("season_details.json"),
+    "/trending/all/week": readFixture("trending.json"),
+  };
+
+  const counts = new Map();
+  const faults = new Map();
+  const observedTokens = new Set();
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
+    const pathname = reqUrl.pathname;
+
+    const authHeader = req.headers.authorization || "";
+    assert.ok(
+      authHeader.startsWith("Bearer ") && authHeader.length > "Bearer ".length,
+      `Expected Bearer authorization header on ${pathname}, got "${authHeader}"`,
+    );
+    observedTokens.add(authHeader.slice("Bearer ".length));
+
+    counts.set(pathname, (counts.get(pathname) || 0) + 1);
+
+    if (faults.has(pathname)) {
+      const fault = faults.get(pathname);
+      res.writeHead(fault.status, { "Content-Type": "application/json" });
+      res.end(fault.body);
+      return;
+    }
+
+    if (Object.hasOwn(fixtures, pathname)) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(fixtures[pathname]);
+      return;
+    }
+
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ status_code: 34, status_message: "Not found" }));
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve({
+        port: address.port,
+        counts,
+        faults,
+        observedTokens,
+        totalCalls() {
+          let total = 0;
+          for (const count of counts.values()) {
+            total += count;
+          }
+          return total;
+        },
+        close() {
+          return new Promise((res) => server.close(() => res()));
+        },
+      });
+    });
+  });
+}
+
+function killProcessTree(child) {
+  if (!child || child.exitCode !== null) {
+    return;
+  }
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+      stdio: "ignore",
+    });
+  } else {
+    child.kill("SIGTERM");
+  }
+}
+
+async function startWranglerDev({ mockPort, persistDir, extraVars = {} }) {
+  const port = await getFreePort();
+  const inspectorPort = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const vars = {
+    TMDB_BASE_URL: `http://127.0.0.1:${mockPort}`,
+    TMDB_READ_ACCESS_TOKEN: FALLBACK_TEST_TOKEN,
+    ALLOWED_ORIGINS: ALLOWED_ORIGIN,
+    CACHE_ONLY: "false",
+    RATE_LIMIT_PER_MIN: "30",
+    MISS_RATE_LIMIT_PER_MIN: "25",
+    DAILY_UPSTREAM_CAP: "5000",
+    ...extraVars,
+  };
+
+  const wranglerArgs = [
+    "dev",
+    "--ip",
+    "127.0.0.1",
+    "--port",
+    String(port),
+    "--inspector-port",
+    String(inspectorPort),
+    "--persist-to",
+    persistDir,
+    "--local-protocol",
+    "http",
+    "--log-level",
+    "warn",
+  ];
+  for (const [k, v] of Object.entries(vars)) {
+    wranglerArgs.push("--var", `${k}:${v}`);
+  }
+
+  let child;
+  const logs = [];
+  if (process.env.WRANGLER_BIN) {
+    child = spawn(process.env.WRANGLER_BIN, wranglerArgs, {
+      cwd: API_CRATE_DIR,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } else if (process.platform === "win32") {
+    child = spawn("cmd.exe", ["/c", "wrangler.cmd", ...wranglerArgs], {
+      cwd: API_CRATE_DIR,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } else {
+    child = spawn("npx", ["--yes", "wrangler@4", ...wranglerArgs], {
+      cwd: API_CRATE_DIR,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
+
+  child.stdout.on("data", (chunk) => logs.push(chunk.toString()));
+  child.stderr.on("data", (chunk) => logs.push(chunk.toString()));
+
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error(
+        `wrangler dev exited early (${child.exitCode}):\n${logs.join("")}`,
+      );
+    }
+    try {
+      const resp = await fetch(`${baseUrl}/api/health`);
+      if (resp.status === 200) {
+        const body = await resp.json();
+        if (body && body.ok === true) {
+          return {
+            baseUrl,
+            stop: async () => {
+              killProcessTree(child);
+              await sleep(250);
+            },
+          };
+        }
+      }
+    } catch {
+      // Server still starting up.
+    }
+    await sleep(300);
+  }
+
+  killProcessTree(child);
+  throw new Error(
+    `Timed out waiting for wrangler dev at ${baseUrl}:\n${logs.join("")}`,
+  );
+}
+
+function assertNoSecretLeak(text, headers, observedTokens) {
+  for (const token of [FALLBACK_TEST_TOKEN, ...observedTokens]) {
+    if (!token) continue;
+    assert.ok(!text.includes(token), "Secret token leaked in response body");
+    for (const [k, v] of headers.entries()) {
+      assert.ok(
+        !v.includes(token),
+        `Secret token leaked in response header ${k}`,
+      );
+    }
+  }
+}
+
+function assertErrorShape(body, expectedCode) {
+  assert.deepEqual(Object.keys(body).sort(), ["code", "message"]);
+  assert.equal(body.code, expectedCode);
+  assert.equal(typeof body.message, "string");
+  assert.ok(body.message.length > 0);
+}
+
+async function runSuite() {
+  const mock = await startMockTmdbServer();
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cue-api-e2e-"));
+
+  try {
+    // Pass 1: Routes, caching, stale-on-error, validation, error shape, CORS, flood limit.
+    const persist1 = path.join(tempRoot, "persist-1");
+    const worker1 = await startWranglerDev({
+      mockPort: mock.port,
+      persistDir: persist1,
+      extraVars: {
+        CACHE_TTL_OVERRIDE_SECS: "2",
+        RATE_LIMIT_PER_MIN: "35",
+        MISS_RATE_LIMIT_PER_MIN: "25",
+      },
+    });
+
+    try {
+      const getJson = async (urlPath, headers = {}) => {
+        const resp = await fetch(`${worker1.baseUrl}${urlPath}`, { headers });
+        const text = await resp.text();
+        assertNoSecretLeak(text, resp.headers, mock.observedTokens);
+        const json = text ? JSON.parse(text) : null;
+        return { status: resp.status, headers: resp.headers, json };
+      };
+
+      // 1. Health check
+      {
+        const res = await getJson("/api/health");
+        assert.equal(res.status, 200);
+        assert.deepEqual(res.json, { ok: true });
+      }
+
+      // 2. All four routes: MISS on first request, HIT-* on second with zero extra TMDB calls.
+      const routesToTest = [
+        {
+          path: "/api/search?q=Harbor",
+          mockPath: "/search/multi",
+          check: (data) => {
+            assert.equal(data.results.length, 2);
+            assert.ok(
+              data.results.every(
+                (item) =>
+                  item.media_type === "tv" || item.media_type === "movie",
+              ),
+            );
+          },
+        },
+        {
+          path: "/api/title/tv/1001",
+          mockPath: "/tv/1001",
+          check: (data) => {
+            assert.equal(data.id, 1001);
+            assert.equal(data.name, "Harbor Light");
+          },
+        },
+        {
+          path: "/api/title/movie/2001",
+          mockPath: "/movie/2001",
+          check: (data) => {
+            assert.equal(data.id, 2001);
+            assert.equal(data.title, "Midnight Signal");
+          },
+        },
+        {
+          path: "/api/season/1001/1",
+          mockPath: "/tv/1001/season/1",
+          check: (data) => {
+            assert.equal(data.season_number, 1);
+            assert.equal(data.episodes.length, 3);
+          },
+        },
+        {
+          path: "/api/trending",
+          mockPath: "/trending/all/week",
+          check: (data) => {
+            assert.equal(data.results.length, 2);
+          },
+        },
+      ];
+
+      for (const route of routesToTest) {
+        const first = await getJson(route.path);
+        assert.equal(first.status, 200, `${route.path} first call status`);
+        assert.equal(first.headers.get("X-Cue-Cache"), "MISS");
+        route.check(first.json);
+        assert.equal(mock.counts.get(route.mockPath), 1);
+
+        // Allow wait_until cache write to settle.
+        await sleep(250);
+
+        const second = await getJson(route.path);
+        assert.equal(second.status, 200, `${route.path} second call status`);
+        const cacheHeader = second.headers.get("X-Cue-Cache") || "";
+        assert.ok(
+          cacheHeader.startsWith("HIT-"),
+          `Expected HIT-* for ${route.path}, got ${cacheHeader}`,
+        );
+        route.check(second.json);
+        assert.equal(
+          mock.counts.get(route.mockPath),
+          1,
+          `Cache hit on ${route.path} should not call TMDB again`,
+        );
+      }
+
+      // 3. Serve stale on TMDB upstream error after fresh TTL expires (CACHE_TTL_OVERRIDE_SECS=2).
+      await sleep(2_300);
+      mock.faults.set("/tv/1001", {
+        status: 503,
+        body: JSON.stringify({ status_message: "Service Unavailable" }),
+      });
+      {
+        const stale = await getJson("/api/title/tv/1001");
+        assert.equal(stale.status, 200);
+        assert.equal(stale.headers.get("X-Cue-Cache"), "STALE");
+        assert.equal(stale.json.id, 1001);
+        assert.equal(stale.json.name, "Harbor Light");
+      }
+      mock.faults.delete("/tv/1001");
+
+      // 4. Input validation & uniform { code, message } errors.
+      const invalidCases = [
+        { path: "/api/search", status: 400, code: "missing_query" },
+        {
+          path: `/api/search?q=${"a".repeat(101)}`,
+          status: 400,
+          code: "query_too_long",
+        },
+        {
+          path: `/api/search?q=${"b".repeat(520)}`,
+          status: 400,
+          code: "request_too_large",
+        },
+        { path: "/api/title/book/1001", status: 400, code: "invalid_kind" },
+        { path: "/api/title/tv/notanumber", status: 400, code: "invalid_id" },
+        { path: "/api/title/tv/0", status: 400, code: "invalid_id" },
+        {
+          path: "/api/season/1001/abc",
+          status: 400,
+          code: "invalid_season",
+        },
+        { path: "/api/unknown", status: 404, code: "not_found" },
+      ];
+      for (const tc of invalidCases) {
+        const res = await getJson(tc.path);
+        assert.equal(res.status, tc.status, `Expected ${tc.status} on ${tc.path}`);
+        assertErrorShape(res.json, tc.code);
+      }
+
+      // Method not allowed
+      {
+        const resp = await fetch(`${worker1.baseUrl}/api/trending`, {
+          method: "POST",
+        });
+        assert.equal(resp.status, 405);
+        assertErrorShape(await resp.json(), "method_not_allowed");
+      }
+
+      // Uncached upstream 404, 500, and invalid JSON
+      {
+        const notFound = await getJson("/api/title/tv/999999");
+        assert.equal(notFound.status, 404);
+        assertErrorShape(notFound.json, "not_found");
+
+        mock.faults.set("/tv/888888", {
+          status: 500,
+          body: JSON.stringify({ status_message: "Internal error" }),
+        });
+        const upstreamErr = await getJson("/api/title/tv/888888");
+        assert.equal(upstreamErr.status, 502);
+        assertErrorShape(upstreamErr.json, "upstream_error");
+
+        mock.faults.set("/movie/777777", {
+          status: 200,
+          body: "{not-valid-json",
+        });
+        const badJson = await getJson("/api/title/movie/777777");
+        assert.equal(badJson.status, 502);
+        assertErrorShape(badJson.json, "upstream_invalid_json");
+      }
+
+      // 5. CORS origin checks
+      {
+        const preflightOk = await fetch(`${worker1.baseUrl}/api/trending`, {
+          method: "OPTIONS",
+          headers: { Origin: ALLOWED_ORIGIN },
+        });
+        assert.equal(preflightOk.status, 204);
+        assert.equal(
+          preflightOk.headers.get("Access-Control-Allow-Origin"),
+          ALLOWED_ORIGIN,
+        );
+
+        const preflightBad = await fetch(`${worker1.baseUrl}/api/trending`, {
+          method: "OPTIONS",
+          headers: { Origin: DISALLOWED_ORIGIN },
+        });
+        assert.equal(preflightBad.status, 403);
+        assert.equal(
+          preflightBad.headers.get("Access-Control-Allow-Origin"),
+          null,
+        );
+        assertErrorShape(await preflightBad.json(), "origin_not_allowed");
+
+        const getOk = await getJson("/api/health", { Origin: ALLOWED_ORIGIN });
+        assert.equal(
+          getOk.headers.get("Access-Control-Allow-Origin"),
+          ALLOWED_ORIGIN,
+        );
+
+        const getBad = await getJson("/api/health", {
+          Origin: DISALLOWED_ORIGIN,
+        });
+        assert.equal(getBad.headers.get("Access-Control-Allow-Origin"), null);
+      }
+
+      // 6. Flood protection test: 35 req/min cap for a single client IP
+      {
+        const floodIp = "203.0.113.99";
+        let hitRateLimit = false;
+        for (let i = 0; i < 40; i++) {
+          const res = await getJson("/api/health", {
+            "CF-Connecting-IP": floodIp,
+          });
+          if (res.status === 429) {
+            assertErrorShape(res.json, "rate_limited");
+            assert.ok(res.headers.get("Retry-After"));
+            hitRateLimit = true;
+            break;
+          }
+          assert.equal(res.status, 200);
+        }
+        assert.ok(hitRateLimit, "Expected flood test to trigger 429 rate_limited");
+      }
+    } finally {
+      await worker1.stop();
+    }
+
+    // Pass 2: CACHE_ONLY kill switch blocks uncached TMDB fetches completely.
+    const callsBeforeKillSwitch = mock.totalCalls();
+    const persist2 = path.join(tempRoot, "persist-2");
+    const worker2 = await startWranglerDev({
+      mockPort: mock.port,
+      persistDir: persist2,
+      extraVars: {
+        CACHE_ONLY: "true",
+      },
+    });
+
+    try {
+      const resp = await fetch(`${worker2.baseUrl}/api/trending`);
+      assert.equal(resp.status, 503);
+      assertErrorShape(await resp.json(), "cache_only");
+      assert.equal(
+        mock.totalCalls(),
+        callsBeforeKillSwitch,
+        "CACHE_ONLY=true must not call TMDB",
+      );
+    } finally {
+      await worker2.stop();
+    }
+
+    console.log("All cue-api wrangler dev E2E tests passed.");
+  } finally {
+    await mock.close();
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
+runSuite().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -506,6 +506,7 @@ name = "cue-api"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
+ "cue-core",
  "cue-tmdb",
  "serde",
  "serde_json",

@@ -1,0 +1,114 @@
+//! Contract tests ensuring `cue-api` responses match `cue-tmdb` types and uniform error shapes.
+
+use cue_api::error::{ApiError, OwnedErrorBody};
+use cue_api::trim::{
+    trim_movie_details, trim_search_response, trim_season_details, trim_trending_response,
+    trim_tv_details,
+};
+use cue_core::{TitleId, TitleStatus};
+use cue_tmdb::{
+    TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails, TmdbTrendingResponse,
+    TmdbTvDetails, map_movie_details, map_movie_summary, map_season_episodes, map_tv_details,
+    map_tv_summary,
+};
+
+const SEARCH_MULTI_FIXTURE: &str = include_str!("../../cue-tmdb/tests/fixtures/search_multi.json");
+const TV_DETAILS_FIXTURE: &str = include_str!("../../cue-tmdb/tests/fixtures/tv_details.json");
+const MOVIE_DETAILS_FIXTURE: &str =
+    include_str!("../../cue-tmdb/tests/fixtures/movie_details.json");
+const SEASON_DETAILS_FIXTURE: &str =
+    include_str!("../../cue-tmdb/tests/fixtures/season_details.json");
+const TRENDING_FIXTURE: &str = include_str!("../../cue-tmdb/tests/fixtures/trending.json");
+
+#[test]
+fn trimmed_search_response_matches_cue_tmdb_and_maps_to_core() {
+    let trimmed = trim_search_response(SEARCH_MULTI_FIXTURE).expect("trim search fixture");
+    let parsed: TmdbSearchMultiResponse = serde_json::from_str(&trimmed)
+        .expect("deserialize trimmed search as TmdbSearchMultiResponse");
+
+    // Person item is filtered out by the API trimmer.
+    assert_eq!(parsed.results.len(), 2);
+    assert!(parsed.results.iter().all(|item| item.overview.is_none()));
+
+    let tv = map_tv_summary(&parsed.results[0]).expect("map TV summary");
+    assert_eq!(tv.id(), TitleId::tv(1001));
+    assert_eq!(tv.name, "Harbor Light");
+
+    let movie = map_movie_summary(&parsed.results[1]).expect("map movie summary");
+    assert_eq!(movie.id(), TitleId::movie(2001));
+    assert_eq!(movie.name, "Midnight Signal");
+}
+
+#[test]
+fn trimmed_tv_and_movie_details_match_cue_tmdb_and_map_to_core() {
+    let trimmed_tv = trim_tv_details(TV_DETAILS_FIXTURE).expect("trim TV details");
+    let tv_details: TmdbTvDetails =
+        serde_json::from_str(&trimmed_tv).expect("deserialize trimmed TmdbTvDetails");
+    let tv_title = map_tv_details(&tv_details).expect("map TV details");
+    assert_eq!(tv_title.id(), TitleId::tv(1001));
+    assert_eq!(tv_title.status, TitleStatus::ReturningSeries);
+
+    let trimmed_movie = trim_movie_details(MOVIE_DETAILS_FIXTURE).expect("trim movie details");
+    let movie_details: TmdbMovieDetails =
+        serde_json::from_str(&trimmed_movie).expect("deserialize trimmed TmdbMovieDetails");
+    let movie_title = map_movie_details(&movie_details).expect("map movie details");
+    assert_eq!(movie_title.id(), TitleId::movie(2001));
+    assert_eq!(movie_title.status, TitleStatus::Released);
+}
+
+#[test]
+fn trimmed_season_and_trending_match_cue_tmdb_and_map_to_core() {
+    let trimmed_season = trim_season_details(SEASON_DETAILS_FIXTURE).expect("trim season details");
+    let season: TmdbSeasonDetails =
+        serde_json::from_str(&trimmed_season).expect("deserialize trimmed TmdbSeasonDetails");
+    let episodes = map_season_episodes(&season, 1001).expect("map season episodes");
+    assert_eq!(episodes.len(), 3);
+    assert_eq!(episodes[0].name, "Low Tide");
+    assert_eq!(episodes[2].name, "Untitled episode");
+
+    let trimmed_trending = trim_trending_response(TRENDING_FIXTURE).expect("trim trending");
+    let trending: TmdbTrendingResponse =
+        serde_json::from_str(&trimmed_trending).expect("deserialize trimmed TmdbTrendingResponse");
+    assert_eq!(trending.results.len(), 2);
+    assert_eq!(
+        map_tv_summary(&trending.results[0])
+            .expect("map trending TV")
+            .name,
+        "Northbound"
+    );
+}
+
+#[test]
+fn all_api_errors_serialize_to_uniform_code_and_message_shape() {
+    let errors = [
+        ApiError::request_too_large(),
+        ApiError::invalid_query(),
+        ApiError::missing_query(),
+        ApiError::query_too_long(),
+        ApiError::invalid_kind(),
+        ApiError::invalid_id(),
+        ApiError::invalid_season(),
+        ApiError::origin_not_allowed(),
+        ApiError::not_found(),
+        ApiError::method_not_allowed(),
+        ApiError::rate_limited(10),
+        ApiError::missing_secret(),
+        ApiError::internal(),
+        ApiError::upstream_unavailable(),
+        ApiError::upstream_invalid_json(),
+        ApiError::cache_only(),
+        ApiError::budget_exhausted(),
+    ];
+
+    for err in errors {
+        let json = serde_json::to_string(&err.body()).expect("serialize error body");
+        let parsed: OwnedErrorBody =
+            serde_json::from_str(&json).expect("deserialize OwnedErrorBody");
+        assert!(!parsed.code.is_empty());
+        assert!(!parsed.message.is_empty());
+
+        let value: serde_json::Value = serde_json::from_str(&json).expect("JSON value");
+        let keys: Vec<&String> = value.as_object().expect("object").keys().collect();
+        assert_eq!(keys.len(), 2);
+    }
+}

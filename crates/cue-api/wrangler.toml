@@ -5,6 +5,13 @@ compatibility_date = "2026-11-27"
 [build]
 command = "worker-build --release"
 
+[vars]
+ALLOWED_ORIGINS = "https://cue-app.pages.dev"
+CACHE_ONLY = "false"
+RATE_LIMIT_PER_MIN = "60"
+MISS_RATE_LIMIT_PER_MIN = "20"
+DAILY_UPSTREAM_CAP = "5000"
+
 [[kv_namespaces]]
 binding = "CACHE"
 id = "22bf7d34008b482e8e892cdb6e32d6f9"

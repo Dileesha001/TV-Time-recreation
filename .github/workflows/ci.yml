@@ -40,6 +40,19 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install worker-build
+        run: |
+          curl -fsSL "https://github.com/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz" | tar -xz -C "${HOME}/.cargo/bin"
+          cargo binstall -y worker-build@0.9.0
+
+      - name: API E2E tests (wrangler dev)
+        run: node crates/cue-api/tests/wrangler_e2e.mjs
+
       - name: Build WASM release
         run: cargo build -p cue-app --target wasm32-unknown-unknown --release
 

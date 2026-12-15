@@ -126,25 +126,25 @@ Goal: all logic exists and is tested before any real UI.
 
 ### API (`cue-api`)
 
-- [ ] **1.12 Routes** `[AI]` M
+- [x] **1.12 Routes** `[AI]` M
   - `GET /api/search?q=`, `/api/title/{kind}/{id}`, `/api/season/{id}/{n}`, `/api/trending`. Validate input (length limits, numeric ids). CORS limited to your Pages domain.
   - Done when: invalid input returns a clear 4xx JSON error.
-- [ ] **1.13 TMDB client** `[AI]` S
+- [x] **1.13 TMDB client** `[AI]` S
   - Read the token from a Worker secret; never expose it to the browser or logs.
   - Done when: a search for a known show returns trimmed data.
-- [ ] **1.14 Caching** `[AI]` M
+- [x] **1.14 Caching** `[AI]` M
   - Cache API with TTLs: search a few minutes, title 24 h, season 6 h, trending 6 h. Serve stale on TMDB error.
   - Done when: a second identical request does not call TMDB (check logs).
-- [ ] **1.15 Abuse protection** `[AI]` M
+- [x] **1.15 Abuse protection** `[AI]` M
   - Reject oversized queries; add a simple kill switch (environment flag) to return cached-only; keep well inside free request limits.
   - Done when: a flood test from one client cannot exhaust the daily budget unnoticed.
-- [ ] **1.16 Error shape** `[AI]` S
+- [x] **1.16 Error shape** `[AI]` S
   - Always return `{ "code": "...", "message": "..." }`; map TMDB errors; never leak internal details.
   - Done when: every failure path returns that shape.
-- [ ] **1.17 API tests** `[AI]` M
+- [x] **1.17 API tests** `[AI]` M
   - Local tests with `wrangler dev`; contract tests that responses match `cue-tmdb` types.
   - Done when: CI runs the API tests.
-- [ ] **1.18 Deploy and smoke test** `[YOU]` S
+- [x] **1.18 Deploy and smoke test** `[YOU]` S
   - Done when: the live Worker serves all four routes.
 
 **Phase 1 exit:** core logic has strong tests, API proxy works and caches, and CI is green.
