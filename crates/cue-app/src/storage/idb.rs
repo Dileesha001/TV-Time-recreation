@@ -151,7 +151,7 @@ async fn await_transaction(tx: IdbTransaction) -> StoreResult<()> {
 
 /// Applies forward-only schema migrations when opening IndexedDB.
 fn run_migrations(db: &IdbDatabase, old_version: u32) -> Result<(), JsValue> {
-    if old_version < 1 {
+    if old_version < 2 {
         let existing = db.object_store_names();
         for store_name in ALL_STORES {
             if !existing.contains(store_name) {

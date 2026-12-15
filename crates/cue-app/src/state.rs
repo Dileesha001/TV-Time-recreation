@@ -6,9 +6,10 @@ use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 
 use cue_core::{
-    Episode, EpisodeKey, Settings, Store, StoreResult, ThemePreference, Title, TitleId, TitleKind,
-    TrackedTitle, TrackingState, WatchChangeSet, WatchedEpisode, mark_episode, mark_movie,
-    mark_season, mark_show, mark_up_to, undo_watch_change, unmark_episode, unmark_movie,
+    Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, Settings, Store, StoreResult,
+    ThemePreference, Title, TitleId, TitleKind, TrackedTitle, TrackingState, WatchChangeSet,
+    WatchedEpisode, mark_episode, mark_movie, mark_season, mark_show, mark_up_to, rewatch_episode,
+    undo_watch_change, unmark_episode, unmark_movie,
 };
 use cue_tmdb::{map_movie_details, map_season_episodes, map_tv_details};
 
@@ -95,6 +96,7 @@ pub struct AppState {
     pub tracked: Signal<BTreeMap<TitleId, TrackedTitle>>,
     pub episodes: Signal<BTreeMap<TitleId, Vec<Episode>>>,
     pub watched: Signal<Vec<WatchedEpisode>>,
+    pub episode_feedback: Signal<BTreeMap<EpisodeKey, EpisodeFeedback>>,
     pub settings: Signal<Settings>,
     pub undo: Signal<Option<UndoBanner>>,
     pub undo_seq: Signal<u64>,
@@ -112,6 +114,7 @@ impl AppState {
         let tracked = use_signal(BTreeMap::new);
         let episodes = use_signal(BTreeMap::new);
         let watched = use_signal(Vec::new);
+        let episode_feedback = use_signal(BTreeMap::new);
         let settings = use_signal(Settings::default);
         let undo = use_signal(|| None);
         let undo_seq = use_signal(|| 0_u64);
@@ -127,6 +130,7 @@ impl AppState {
             tracked,
             episodes,
             watched,
+            episode_feedback,
             settings,
             undo,
             undo_seq,
@@ -186,6 +190,13 @@ impl AppState {
         }
         if let Ok(watched_list) = store.list_watched_episodes(None).await {
             self.watched.set(watched_list);
+        }
+        if let Ok(feedback_list) = store.list_episode_feedback(None).await {
+            let map = feedback_list
+                .into_iter()
+                .map(|item| (item.episode_key(), item))
+                .collect();
+            self.episode_feedback.set(map);
         }
         if let Ok(loaded_settings) = store.get_settings().await {
             self.settings.set(loaded_settings);
@@ -362,11 +373,29 @@ impl AppState {
     /// Marks or unmarks a single episode immediately, writing locally first and offering Undo.
     pub fn toggle_episode(&mut self, key: EpisodeKey) {
         let already_watched = self.watched.peek().iter().any(|w| w.episode_key() == key);
+        let needs_tracking = !already_watched
+            && !self.tracked.peek().contains_key(&key.title_id)
+            && self.titles.peek().contains_key(&key.title_id);
         let store = self.store.read().clone();
         let mut state = *self;
         let now = now_utc();
 
+        if needs_tracking {
+            let tracked_record = TrackedTitle {
+                title_id: key.title_id,
+                state: TrackingState::Watching,
+                added_at: now,
+                rating: None,
+                note: None,
+            };
+            state.tracked.write().insert(key.title_id, tracked_record);
+        }
+
         spawn(async move {
+            if needs_tracking {
+                let _ =
+                    persist_status_change(&store, key.title_id, TrackingState::Watching, now).await;
+            }
             let res = if already_watched {
                 unmark_episode(&store, key).await
             } else {
@@ -388,6 +417,71 @@ impl AppState {
                         .last_error
                         .set(Some(format!("Couldn’t save watch change ({err}).")));
                 }
+            }
+        });
+    }
+
+    /// Appends a rewatch record for `key` with 5-second Undo.
+    pub fn log_rewatch_episode(&mut self, key: EpisodeKey) {
+        let store = self.store.read().clone();
+        let mut state = *self;
+        let now = now_utc();
+
+        spawn(async move {
+            match rewatch_episode(&store, key, now).await {
+                Ok(changes) if !changes.is_empty() => {
+                    state.apply_watch_change_to_signal(&changes);
+                    state.show_undo("Logged rewatch.", UndoAction::Watch(changes));
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    state
+                        .last_error
+                        .set(Some(format!("Couldn’t save rewatch ({err}).")));
+                }
+            }
+        });
+    }
+
+    /// Saves or clears personal rating (1..=5), mood tag, and private note for an episode.
+    pub fn save_episode_feedback(
+        &mut self,
+        key: EpisodeKey,
+        rating: Option<u8>,
+        mood: Option<EpisodeMood>,
+        note: Option<String>,
+    ) {
+        let clamped_rating = rating.map(|r| r.clamp(1, 5));
+        let cleaned_note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        let feedback = EpisodeFeedback {
+            title_id: key.title_id,
+            season: key.season,
+            number: key.number,
+            rating: clamped_rating,
+            mood,
+            note: cleaned_note,
+            updated_at: now_utc(),
+        };
+
+        let remove_record = feedback.is_empty();
+        if remove_record {
+            self.episode_feedback.write().remove(&key);
+        } else {
+            self.episode_feedback.write().insert(key, feedback.clone());
+        }
+
+        let store = self.store.read().clone();
+        let mut state = *self;
+        spawn(async move {
+            let res = if remove_record {
+                store.delete_episode_feedback(key).await.map(|_| ())
+            } else {
+                store.put_episode_feedback(feedback).await
+            };
+            if let Err(err) = res {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t save episode notes ({err}).")));
             }
         });
     }
@@ -447,6 +541,7 @@ impl AppState {
     }
 
     /// Marks every non-special episode up to and including `target` watched with 5-second Undo.
+    #[allow(dead_code)]
     pub fn mark_up_to_episode(&mut self, target: EpisodeKey) {
         let store = self.store.read().clone();
         let mut state = *self;
@@ -586,6 +681,7 @@ impl AppState {
         self.tracked.set(BTreeMap::new());
         self.episodes.set(BTreeMap::new());
         self.watched.set(Vec::new());
+        self.episode_feedback.set(BTreeMap::new());
         self.settings.set(Settings::default());
         Ok(())
     }
@@ -670,6 +766,47 @@ impl AppState {
             self.is_offline.set(true);
         }
         result
+    }
+
+    /// Hydrates a single TV season (and parent title if missing) from `cue-api`.
+    pub async fn refresh_season_from_api(
+        &mut self,
+        tv_id: u64,
+        season: u32,
+    ) -> Result<(), ApiClientError> {
+        let api = self.api_client();
+        let store = self.store.read().clone();
+        let title_id = TitleId::tv(tv_id);
+
+        if !self.titles.peek().contains_key(&title_id) {
+            let details = api.get_tv_details(tv_id).await?;
+            let mut title =
+                map_tv_details(&details).map_err(|err| ApiClientError::Decode(err.to_string()))?;
+            if title.tint.is_none() {
+                title.tint = Some(resolve_tint(&title).await);
+            }
+            let _ = store.put_title(title.clone()).await;
+            self.titles.write().insert(title_id, title);
+        }
+
+        let season_details = api.get_season(tv_id, season).await?;
+        let eps = map_season_episodes(&season_details, tv_id)
+            .map_err(|err| ApiClientError::Decode(err.to_string()))?;
+
+        if !eps.is_empty() {
+            let _ = store.put_episodes(eps.clone()).await;
+            let mut existing = self
+                .episodes
+                .peek()
+                .get(&title_id)
+                .cloned()
+                .unwrap_or_default();
+            existing.retain(|ep| ep.season != season);
+            existing.extend(eps);
+            existing.sort_by_key(Episode::key);
+            self.episodes.write().insert(title_id, existing);
+        }
+        Ok(())
     }
 }
 

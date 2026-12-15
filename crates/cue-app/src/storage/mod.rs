@@ -9,8 +9,8 @@ use std::rc::Rc;
 use chrono::{DateTime, Utc};
 
 use cue_core::{
-    Episode, EpisodeKey, MemoryStore, Settings, Store, StoreResult, Title, TitleId, TrackedTitle,
-    WatchedEpisode,
+    Episode, EpisodeFeedback, EpisodeKey, MemoryStore, Settings, Store, StoreResult, Title,
+    TitleId, TrackedTitle, WatchedEpisode,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -212,6 +212,41 @@ impl Store for AppStore {
             #[cfg(target_arch = "wasm32")]
             Self::IndexedDb(s) => s.delete_watched_episodes_for_episode(key).await,
             Self::Memory(s) => s.delete_watched_episodes_for_episode(key).await,
+        }
+    }
+
+    async fn get_episode_feedback(&self, key: EpisodeKey) -> StoreResult<Option<EpisodeFeedback>> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.get_episode_feedback(key).await,
+            Self::Memory(s) => s.get_episode_feedback(key).await,
+        }
+    }
+
+    async fn put_episode_feedback(&self, feedback: EpisodeFeedback) -> StoreResult<()> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.put_episode_feedback(feedback).await,
+            Self::Memory(s) => s.put_episode_feedback(feedback).await,
+        }
+    }
+
+    async fn list_episode_feedback(
+        &self,
+        title_id: Option<TitleId>,
+    ) -> StoreResult<Vec<EpisodeFeedback>> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.list_episode_feedback(title_id).await,
+            Self::Memory(s) => s.list_episode_feedback(title_id).await,
+        }
+    }
+
+    async fn delete_episode_feedback(&self, key: EpisodeKey) -> StoreResult<bool> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.delete_episode_feedback(key).await,
+            Self::Memory(s) => s.delete_episode_feedback(key).await,
         }
     }
 

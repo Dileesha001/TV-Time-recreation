@@ -109,6 +109,20 @@ fn season_details_fixture_deserializes_and_maps() {
     assert_eq!(episodes[0].name, "Low Tide");
     assert_eq!(episodes[0].air_date, NaiveDate::from_ymd_opt(2024, 3, 15));
     assert_eq!(episodes[0].runtime, Some(52));
+    assert_eq!(
+        episodes[0].overview.as_deref(),
+        Some("A quiet coastal station picks up an unexplained transmission before dawn.")
+    );
+    assert_eq!(episodes[0].still_path.as_deref(), Some("/s1e1.jpg"));
+    assert_eq!(episodes[0].episode_type.as_deref(), Some("standard"));
+    assert_eq!(episodes[0].tmdb_rating_tenths, Some(85));
+    assert_eq!(episodes[0].tmdb_vote_count, Some(142));
+    assert_eq!(episodes[0].crew.len(), 2);
+    assert_eq!(episodes[0].crew[0].name, "Maya Lin");
+    assert_eq!(episodes[0].crew[1].name, "Samira Patel");
+    assert_eq!(episodes[0].guest_stars.len(), 2);
+    assert_eq!(episodes[0].guest_stars[0].name, "Jonas Reed");
+    assert_eq!(episodes[0].guest_stars[1].name, "Elena Vance");
 
     assert_eq!(episodes[1].season, 1);
     assert_eq!(episodes[1].number, 2);

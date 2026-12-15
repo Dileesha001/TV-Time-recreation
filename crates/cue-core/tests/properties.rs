@@ -114,6 +114,13 @@ fn arb_episode_for(title_id: TitleId) -> impl Strategy<Value = Episode> {
             name,
             air_date,
             runtime,
+            overview: None,
+            still_path: None,
+            episode_type: None,
+            tmdb_rating_tenths: None,
+            tmdb_vote_count: None,
+            crew: Vec::new(),
+            guest_stars: Vec::new(),
         })
 }
 
@@ -498,6 +505,13 @@ proptest! {
                 name: format!("S{season:02}E{number:02}"),
                 air_date,
                 runtime: Some(42),
+                overview: None,
+                still_path: None,
+                episode_type: None,
+                tmdb_rating_tenths: None,
+                tmdb_vote_count: None,
+                crew: Vec::new(),
+                guest_stars: Vec::new(),
             })
             .collect();
         let watched: Vec<WatchedEpisode> = raw_watches

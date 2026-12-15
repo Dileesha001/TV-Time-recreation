@@ -7,8 +7,16 @@ const HOLD_DELAY_MS: i32 = 500;
 
 #[cfg(target_arch = "wasm32")]
 fn trigger_haptic() {
+    use wasm_bindgen::JsValue;
+
     if let Some(window) = web_sys::window() {
-        let _ = window.navigator().vibrate_with_duration(15);
+        let nav = window.navigator();
+        if js_sys::Reflect::get(nav.as_ref(), &JsValue::from_str("vibrate"))
+            .ok()
+            .is_some_and(|v| v.is_function())
+        {
+            let _ = nav.vibrate_with_duration(15);
+        }
     }
 }
 
@@ -99,8 +107,8 @@ pub fn TickButton(props: TickButtonProps) -> Element {
                     hold_fired.set(false);
                     return;
                 }
-                trigger_haptic();
                 on_tap.call(());
+                trigger_haptic();
             },
             if props.pressed {
                 "✓"

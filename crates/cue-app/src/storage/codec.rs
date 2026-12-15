@@ -13,25 +13,27 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use cue_core::{
-    Episode, EpisodeKey, Settings, Store, StoreError, StoreResult, Title, TitleId, TitleKind,
-    TrackedTitle, WatchedEpisode,
+    Episode, EpisodeFeedback, EpisodeKey, Settings, Store, StoreError, StoreResult, Title, TitleId,
+    TitleKind, TrackedTitle, WatchedEpisode,
 };
 
 pub const DB_NAME: &str = "cue-db";
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 pub const STORE_TITLES: &str = "titles";
 pub const STORE_EPISODES: &str = "episodes";
 pub const STORE_TRACKED: &str = "tracked_titles";
 pub const STORE_WATCHED: &str = "watched_episodes";
+pub const STORE_EPISODE_FEEDBACK: &str = "episode_feedback";
 pub const STORE_SETTINGS: &str = "settings";
 pub const STORE_META: &str = "meta";
 
-pub const ALL_STORES: [&str; 6] = [
+pub const ALL_STORES: [&str; 7] = [
     STORE_TITLES,
     STORE_EPISODES,
     STORE_TRACKED,
     STORE_WATCHED,
+    STORE_EPISODE_FEEDBACK,
     STORE_SETTINGS,
     STORE_META,
 ];
@@ -313,6 +315,50 @@ impl<E: KvStoreEngine> Store for KeyedStore<E> {
         }
         removed.sort_by_key(|w| (w.episode_key(), w.watched_at));
         Ok(removed)
+    }
+
+    async fn get_episode_feedback(&self, key: EpisodeKey) -> StoreResult<Option<EpisodeFeedback>> {
+        match self
+            .engine
+            .get_raw(STORE_EPISODE_FEEDBACK, &episode_key(key))
+            .await?
+        {
+            Some(raw) => decode_json(&raw).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn put_episode_feedback(&self, feedback: EpisodeFeedback) -> StoreResult<()> {
+        let key = episode_key(feedback.episode_key());
+        let raw = encode_json(&feedback)?;
+        self.engine.put_raw(STORE_EPISODE_FEEDBACK, &key, raw).await
+    }
+
+    async fn list_episode_feedback(
+        &self,
+        title_id: Option<TitleId>,
+    ) -> StoreResult<Vec<EpisodeFeedback>> {
+        let rows = match title_id {
+            Some(tid) => {
+                let (start, end) = episode_title_range(tid);
+                self.engine
+                    .list_raw(STORE_EPISODE_FEEDBACK, Some((&start, &end)))
+                    .await?
+            }
+            None => self.engine.list_raw(STORE_EPISODE_FEEDBACK, None).await?,
+        };
+        let mut items = Vec::with_capacity(rows.len());
+        for (_, raw) in rows {
+            items.push(decode_json(&raw)?);
+        }
+        items.sort_by_key(EpisodeFeedback::episode_key);
+        Ok(items)
+    }
+
+    async fn delete_episode_feedback(&self, key: EpisodeKey) -> StoreResult<bool> {
+        self.engine
+            .delete_raw(STORE_EPISODE_FEEDBACK, &episode_key(key))
+            .await
     }
 
     async fn get_settings(&self) -> StoreResult<Settings> {

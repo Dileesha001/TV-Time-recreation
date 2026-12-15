@@ -13,6 +13,7 @@ pub use crate::time::{has_aired, local_date};
 
 /// Per-title Up Next evaluation result.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum TitleUpNext {
     /// A TV title has an unwatched aired episode ready to watch.
     NextEpisode {
@@ -308,6 +309,13 @@ mod tests {
             name: format!("S{season:02}E{number:02}"),
             air_date,
             runtime: Some(45),
+            overview: None,
+            still_path: None,
+            episode_type: None,
+            tmdb_rating_tenths: None,
+            tmdb_vote_count: None,
+            crew: Vec::new(),
+            guest_stars: Vec::new(),
         }
     }
 

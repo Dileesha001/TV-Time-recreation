@@ -107,6 +107,13 @@ mod tests {
                 name: "Good News About Hell".to_string(),
                 air_date: NaiveDate::from_ymd_opt(2022, 2, 18),
                 runtime: Some(57),
+                overview: None,
+                still_path: None,
+                episode_type: None,
+                tmdb_rating_tenths: None,
+                tmdb_vote_count: None,
+                crew: Vec::new(),
+                guest_stars: Vec::new(),
             };
             let tracked = TrackedTitle {
                 title_id: show_id,

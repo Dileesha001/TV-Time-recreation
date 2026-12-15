@@ -7,7 +7,9 @@ use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 
-use crate::model::{Episode, EpisodeKey, Settings, Title, TitleId, TrackedTitle, WatchedEpisode};
+use crate::model::{
+    Episode, EpisodeFeedback, EpisodeKey, Settings, Title, TitleId, TrackedTitle, WatchedEpisode,
+};
 
 /// Errors returned by [`Store`] backends.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +127,29 @@ pub trait Store {
         key: EpisodeKey,
     ) -> impl Future<Output = StoreResult<Vec<WatchedEpisode>>>;
 
+    // --- Episode feedback (personal rating, mood, note) ---
+
+    /// Retrieves user-owned [`EpisodeFeedback`] for `key`.
+    fn get_episode_feedback(
+        &self,
+        key: EpisodeKey,
+    ) -> impl Future<Output = StoreResult<Option<EpisodeFeedback>>>;
+
+    /// Inserts or replaces user-owned [`EpisodeFeedback`].
+    fn put_episode_feedback(
+        &self,
+        feedback: EpisodeFeedback,
+    ) -> impl Future<Output = StoreResult<()>>;
+
+    /// Lists [`EpisodeFeedback`] records, optionally filtered by `title_id`, in deterministic order.
+    fn list_episode_feedback(
+        &self,
+        title_id: Option<TitleId>,
+    ) -> impl Future<Output = StoreResult<Vec<EpisodeFeedback>>>;
+
+    /// Deletes [`EpisodeFeedback`] for `key`, returning `true` if one existed.
+    fn delete_episode_feedback(&self, key: EpisodeKey) -> impl Future<Output = StoreResult<bool>>;
+
     // --- Settings ---
 
     /// Retrieves [`Settings`], returning [`Settings::default()`] when none have been saved.
@@ -148,6 +173,7 @@ struct MemoryState {
     episodes: BTreeMap<EpisodeKey, Episode>,
     tracked_titles: BTreeMap<TitleId, TrackedTitle>,
     watched_episodes: BTreeMap<(EpisodeKey, DateTime<Utc>), WatchedEpisode>,
+    episode_feedback: BTreeMap<EpisodeKey, EpisodeFeedback>,
     settings: Option<Settings>,
 }
 
@@ -330,6 +356,40 @@ impl Store for MemoryStore {
         Ok(removed)
     }
 
+    async fn get_episode_feedback(&self, key: EpisodeKey) -> StoreResult<Option<EpisodeFeedback>> {
+        let guard = self.lock_state()?;
+        Ok(guard.episode_feedback.get(&key).cloned())
+    }
+
+    async fn put_episode_feedback(&self, feedback: EpisodeFeedback) -> StoreResult<()> {
+        let mut guard = self.lock_state()?;
+        guard
+            .episode_feedback
+            .insert(feedback.episode_key(), feedback);
+        Ok(())
+    }
+
+    async fn list_episode_feedback(
+        &self,
+        title_id: Option<TitleId>,
+    ) -> StoreResult<Vec<EpisodeFeedback>> {
+        let guard = self.lock_state()?;
+        Ok(match title_id {
+            Some(tid) => guard
+                .episode_feedback
+                .iter()
+                .filter(|(k, _)| k.title_id == tid)
+                .map(|(_, f)| f.clone())
+                .collect(),
+            None => guard.episode_feedback.values().cloned().collect(),
+        })
+    }
+
+    async fn delete_episode_feedback(&self, key: EpisodeKey) -> StoreResult<bool> {
+        let mut guard = self.lock_state()?;
+        Ok(guard.episode_feedback.remove(&key).is_some())
+    }
+
     async fn get_settings(&self) -> StoreResult<Settings> {
         let guard = self.lock_state()?;
         Ok(guard.settings.clone().unwrap_or_default())
@@ -353,6 +413,7 @@ impl Store for MemoryStore {
         guard.episodes.clear();
         guard.tracked_titles.clear();
         guard.watched_episodes.clear();
+        guard.episode_feedback.clear();
         guard.settings = None;
         Ok(())
     }
@@ -365,8 +426,8 @@ pub mod contract {
     use chrono::{DateTime, NaiveDate, Utc};
 
     use crate::model::{
-        Episode, EpisodeKey, RuntimeUnits, Settings, ThemePreference, Title, TitleId, TitleKind,
-        TitleStatus, TrackedTitle, TrackingState, WatchedEpisode,
+        Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, RuntimeUnits, Settings, ThemePreference,
+        Title, TitleId, TitleKind, TitleStatus, TrackedTitle, TrackingState, WatchedEpisode,
     };
 
     use super::Store;
@@ -444,6 +505,13 @@ pub mod contract {
             name: "Pilot".to_string(),
             air_date: NaiveDate::from_ymd_opt(2024, 1, 1),
             runtime: Some(45),
+            overview: None,
+            still_path: None,
+            episode_type: None,
+            tmdb_rating_tenths: None,
+            tmdb_vote_count: None,
+            crew: Vec::new(),
+            guest_stars: Vec::new(),
         };
         let ep2 = Episode {
             title_id: show_a,
@@ -452,6 +520,13 @@ pub mod contract {
             name: "Second".to_string(),
             air_date: NaiveDate::from_ymd_opt(2024, 1, 8),
             runtime: Some(42),
+            overview: None,
+            still_path: None,
+            episode_type: None,
+            tmdb_rating_tenths: None,
+            tmdb_vote_count: None,
+            crew: Vec::new(),
+            guest_stars: Vec::new(),
         };
         let other = Episode {
             title_id: show_b,
@@ -460,6 +535,13 @@ pub mod contract {
             name: "Other".to_string(),
             air_date: None,
             runtime: None,
+            overview: None,
+            still_path: None,
+            episode_type: None,
+            tmdb_rating_tenths: None,
+            tmdb_vote_count: None,
+            crew: Vec::new(),
+            guest_stars: Vec::new(),
         };
 
         store.put_episode(ep1.clone()).await.unwrap();
@@ -605,6 +687,53 @@ pub mod contract {
         );
     }
 
+    /// Verifies episode feedback CRUD, scoping by `TitleId`, and deletion.
+    pub async fn test_episode_feedback_crud<S: Store>(store: &S) {
+        let show_a = TitleId::tv(11);
+        let show_b = TitleId::tv(22);
+        let key_a = EpisodeKey {
+            title_id: show_a,
+            season: 1,
+            number: 1,
+        };
+        assert_eq!(store.get_episode_feedback(key_a).await.unwrap(), None);
+
+        let fb_a = EpisodeFeedback {
+            title_id: show_a,
+            season: 1,
+            number: 1,
+            rating: Some(5),
+            mood: Some(EpisodeMood::LovedIt),
+            note: Some("Strong opener".to_string()),
+            updated_at: ts(1_700_000_000),
+        };
+        let fb_b = EpisodeFeedback {
+            title_id: show_b,
+            season: 2,
+            number: 3,
+            rating: Some(4),
+            mood: None,
+            note: None,
+            updated_at: ts(1_700_000_100),
+        };
+        store.put_episode_feedback(fb_a.clone()).await.unwrap();
+        store.put_episode_feedback(fb_b.clone()).await.unwrap();
+        assert_eq!(
+            store.get_episode_feedback(key_a).await.unwrap(),
+            Some(fb_a.clone())
+        );
+        assert_eq!(
+            store.list_episode_feedback(Some(show_a)).await.unwrap(),
+            vec![fb_a.clone()]
+        );
+        assert_eq!(store.list_episode_feedback(None).await.unwrap().len(), 2);
+
+        assert!(store.delete_episode_feedback(key_a).await.unwrap());
+        assert!(!store.delete_episode_feedback(key_a).await.unwrap());
+        assert_eq!(store.get_episode_feedback(key_a).await.unwrap(), None);
+        assert_eq!(store.list_episode_feedback(None).await.unwrap(), vec![fb_b]);
+    }
+
     /// Verifies settings defaults, persistence, and reset.
     pub async fn test_settings_default_update_and_reset<S: Store>(store: &S) {
         assert_eq!(store.get_settings().await.unwrap(), Settings::default());
@@ -634,6 +763,25 @@ pub mod contract {
                 name: "Kassa".to_string(),
                 air_date: NaiveDate::from_ymd_opt(2022, 9, 21),
                 runtime: Some(42),
+                overview: None,
+                still_path: None,
+                episode_type: None,
+                tmdb_rating_tenths: None,
+                tmdb_vote_count: None,
+                crew: Vec::new(),
+                guest_stars: Vec::new(),
+            })
+            .await
+            .unwrap();
+        store
+            .put_episode_feedback(EpisodeFeedback {
+                title_id: id,
+                season: 1,
+                number: 1,
+                rating: Some(5),
+                mood: Some(EpisodeMood::Tense),
+                note: Some("Great".to_string()),
+                updated_at: ts(1_700_000_200),
             })
             .await
             .unwrap();
@@ -665,6 +813,7 @@ pub mod contract {
         assert!(store.list_episodes(id).await.unwrap().is_empty());
         assert!(store.list_tracked_titles().await.unwrap().is_empty());
         assert!(store.list_watched_episodes(None).await.unwrap().is_empty());
+        assert!(store.list_episode_feedback(None).await.unwrap().is_empty());
         assert_eq!(store.get_settings().await.unwrap(), Settings::default());
     }
 
@@ -688,10 +837,13 @@ pub mod contract {
         test_watched_episodes_rewatches_idempotency_and_unmark(&s4).await;
 
         let s5 = make_store().await;
-        test_settings_default_update_and_reset(&s5).await;
+        test_episode_feedback_crud(&s5).await;
 
         let s6 = make_store().await;
-        test_clear_all(&s6).await;
+        test_settings_default_update_and_reset(&s6).await;
+
+        let s7 = make_store().await;
+        test_clear_all(&s7).await;
     }
 }
 

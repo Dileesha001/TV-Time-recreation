@@ -7,7 +7,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Episode, EpisodeKey, Settings, Title, TitleId, TitleKind, TrackedTitle, WatchedEpisode,
+    Episode, EpisodeFeedback, EpisodeKey, Settings, Title, TitleId, TitleKind, TrackedTitle,
+    WatchedEpisode,
 };
 use crate::store::{Store, StoreError, StoreResult};
 
@@ -85,6 +86,8 @@ pub struct CueExport {
     #[serde(default)]
     pub watched_episodes: Vec<WatchedEpisode>,
     #[serde(default)]
+    pub episode_feedback: Vec<EpisodeFeedback>,
+    #[serde(default)]
     pub settings: Settings,
 }
 
@@ -108,6 +111,10 @@ pub struct ImportReport {
     pub tracked_skipped: usize,
     pub watched_added: usize,
     pub watched_skipped: usize,
+    #[serde(default)]
+    pub feedback_added: usize,
+    #[serde(default)]
+    pub feedback_skipped: usize,
     pub settings_updated: bool,
 }
 
@@ -130,11 +137,13 @@ pub async fn export_from_store<S: Store>(
     let titles = store.list_titles().await?;
     let tracked_titles = store.list_tracked_titles().await?;
     let watched_episodes = store.list_watched_episodes(None).await?;
+    let episode_feedback = store.list_episode_feedback(None).await?;
     let settings = store.get_settings().await?;
 
     let mut title_ids: BTreeSet<TitleId> = titles.iter().map(Title::id).collect();
     title_ids.extend(tracked_titles.iter().map(|t| t.title_id));
     title_ids.extend(watched_episodes.iter().map(|w| w.title_id));
+    title_ids.extend(episode_feedback.iter().map(|f| f.title_id));
 
     let mut episodes = Vec::new();
     for title_id in title_ids {
@@ -149,6 +158,7 @@ pub async fn export_from_store<S: Store>(
         episodes,
         tracked_titles,
         watched_episodes,
+        episode_feedback,
         settings,
     })
 }
@@ -242,6 +252,18 @@ async fn apply_import<S: Store>(
             }
         }
 
+        let mut seen_feedback = BTreeSet::new();
+        for fb in &export.episode_feedback {
+            if seen_feedback.insert(fb.episode_key()) {
+                if !dry_run {
+                    store.put_episode_feedback(fb.clone()).await?;
+                }
+                report.feedback_added += 1;
+            } else {
+                report.feedback_skipped += 1;
+            }
+        }
+
         if !dry_run {
             store.put_settings(export.settings.clone()).await?;
         }
@@ -318,6 +340,23 @@ async fn apply_import<S: Store>(
             report.watched_added += 1;
         } else {
             report.watched_skipped += 1;
+        }
+    }
+
+    let mut existing_feedback: BTreeSet<EpisodeKey> = store
+        .list_episode_feedback(None)
+        .await?
+        .into_iter()
+        .map(|f| f.episode_key())
+        .collect();
+    for fb in &export.episode_feedback {
+        if existing_feedback.insert(fb.episode_key()) {
+            if !dry_run {
+                store.put_episode_feedback(fb.clone()).await?;
+            }
+            report.feedback_added += 1;
+        } else {
+            report.feedback_skipped += 1;
         }
     }
 
@@ -670,8 +709,8 @@ mod tests {
     use futures_executor::block_on;
 
     use crate::model::{
-        Episode, RuntimeUnits, Settings, ThemePreference, Title, TitleId, TitleKind, TitleStatus,
-        TrackedTitle, TrackingState, WatchedEpisode,
+        Episode, EpisodeFeedback, EpisodeMood, RuntimeUnits, Settings, ThemePreference, Title,
+        TitleId, TitleKind, TitleStatus, TrackedTitle, TrackingState, WatchedEpisode,
     };
     use crate::store::{MemoryStore, Store};
 
@@ -719,6 +758,13 @@ mod tests {
                     name: "Pilot".to_string(),
                     air_date: Some(d(2022, 2, 18)),
                     runtime: Some(57),
+                    overview: Some("Pilot synopsis.".to_string()),
+                    still_path: Some("/pilot.jpg".to_string()),
+                    episode_type: Some("standard".to_string()),
+                    tmdb_rating_tenths: Some(85),
+                    tmdb_vote_count: Some(200),
+                    crew: Vec::new(),
+                    guest_stars: Vec::new(),
                 },
                 Episode {
                     title_id: show.id(),
@@ -727,6 +773,13 @@ mod tests {
                     name: "Half Loop".to_string(),
                     air_date: Some(d(2022, 2, 18)),
                     runtime: Some(47),
+                    overview: None,
+                    still_path: None,
+                    episode_type: None,
+                    tmdb_rating_tenths: None,
+                    tmdb_vote_count: None,
+                    crew: Vec::new(),
+                    guest_stars: Vec::new(),
                 },
             ])
             .await
@@ -761,6 +814,18 @@ mod tests {
             .unwrap();
         store
             .put_watched_episode(WatchedEpisode::movie(movie.id(), ts(1_700_000_500)))
+            .await
+            .unwrap();
+        store
+            .put_episode_feedback(EpisodeFeedback {
+                title_id: show.id(),
+                season: 1,
+                number: 1,
+                rating: Some(5),
+                mood: Some(EpisodeMood::LovedIt),
+                note: Some("Great opener".to_string()),
+                updated_at: ts(1_700_000_600),
+            })
             .await
             .unwrap();
         store
@@ -804,6 +869,8 @@ mod tests {
                     tracked_skipped: 0,
                     watched_added: 3,
                     watched_skipped: 0,
+                    feedback_added: 1,
+                    feedback_skipped: 0,
                     settings_updated: true,
                 }
             );
@@ -875,6 +942,8 @@ mod tests {
                     tracked_skipped: 1,
                     watched_added: 2,
                     watched_skipped: 1,
+                    feedback_added: 1,
+                    feedback_skipped: 0,
                     settings_updated: false,
                 }
             );
@@ -904,6 +973,19 @@ mod tests {
             assert_eq!(repeat.tracked_added, 0);
             assert_eq!(repeat.watched_added, 0);
             assert!(!repeat.settings_updated);
+
+            let legacy_json = serde_json::json!({
+                "format": CUE_EXPORT_FORMAT,
+                "version": CUE_EXPORT_VERSION,
+                "exported_at": "2026-01-01T00:00:00Z",
+                "titles": [],
+                "episodes": [],
+                "tracked_titles": [],
+                "watched_episodes": []
+            })
+            .to_string();
+            let parsed_legacy = parse_export_json(&legacy_json).expect("legacy export parses");
+            assert!(parsed_legacy.episode_feedback.is_empty());
 
             // Overwrite replaces existing records and settings verbatim.
             let overwritten = import_into_store(&dst, &snapshot, ImportMode::Overwrite)

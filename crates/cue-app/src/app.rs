@@ -17,6 +17,7 @@ mod route_def {
     use crate::components::shell::AppShell;
     use crate::screens::about::AboutScreen as About;
     use crate::screens::discover::DiscoverScreen as Discover;
+    use crate::screens::episode::EpisodeDetailScreen as EpisodeDetail;
     use crate::screens::library::LibraryScreen as Library;
     use crate::screens::search::SearchScreen as Search;
     use crate::screens::title::TitleDetailScreen as TitleDetail;
@@ -39,6 +40,8 @@ mod route_def {
         Search {},
         #[route("/title/:kind/:id")]
         TitleDetail { kind: String, id: u64 },
+        #[route("/title/tv/:id/s/:season/e/:episode")]
+        EpisodeDetail { id: u64, season: u32, episode: u32 },
         #[route("/about")]
         About {},
         #[end_layout]

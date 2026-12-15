@@ -90,6 +90,23 @@ pub struct EpisodeKey {
     pub number: u32,
 }
 
+/// Cached creative crew credit (director or writer) attached to an [`Episode`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpisodeCrewMember {
+    pub name: String,
+    pub job: String,
+}
+
+/// Cached guest star credit attached to an [`Episode`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpisodeGuestStar {
+    pub name: String,
+    #[serde(default)]
+    pub character: Option<String>,
+    #[serde(default)]
+    pub profile_path: Option<String>,
+}
+
 /// Cached metadata for a single episode of a TV series.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Episode {
@@ -101,6 +118,20 @@ pub struct Episode {
     pub air_date: Option<NaiveDate>,
     #[serde(default)]
     pub runtime: Option<u32>,
+    #[serde(default)]
+    pub overview: Option<String>,
+    #[serde(default)]
+    pub still_path: Option<String>,
+    #[serde(default)]
+    pub episode_type: Option<String>,
+    #[serde(default)]
+    pub tmdb_rating_tenths: Option<u8>,
+    #[serde(default)]
+    pub tmdb_vote_count: Option<u32>,
+    #[serde(default)]
+    pub crew: Vec<EpisodeCrewMember>,
+    #[serde(default)]
+    pub guest_stars: Vec<EpisodeGuestStar>,
 }
 
 impl Episode {
@@ -128,6 +159,77 @@ pub enum TrackingState {
     Completed,
     Paused,
     Dropped,
+}
+
+/// User-selected mood / emotion tag for a single episode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EpisodeMood {
+    LovedIt,
+    Shocked,
+    Funny,
+    Emotional,
+    Tense,
+    Meh,
+}
+
+impl EpisodeMood {
+    /// All mood choices in display order.
+    pub const ALL: [Self; 6] = [
+        Self::LovedIt,
+        Self::Shocked,
+        Self::Funny,
+        Self::Emotional,
+        Self::Tense,
+        Self::Meh,
+    ];
+
+    /// Human-readable label shown on mood pills.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::LovedIt => "Loved it",
+            Self::Shocked => "Shocked",
+            Self::Funny => "Funny",
+            Self::Emotional => "Emotional",
+            Self::Tense => "Tense",
+            Self::Meh => "Meh",
+        }
+    }
+}
+
+/// User-owned personal rating (1..=5), mood tag, and note for a single episode.
+///
+/// Stored separately from cached TMDB [`Episode`] records so API refreshes never overwrite user input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpisodeFeedback {
+    pub title_id: TitleId,
+    pub season: u32,
+    pub number: u32,
+    #[serde(default)]
+    pub rating: Option<u8>,
+    #[serde(default)]
+    pub mood: Option<EpisodeMood>,
+    #[serde(default)]
+    pub note: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl EpisodeFeedback {
+    /// Returns the [`EpisodeKey`] identifying the episode this feedback belongs to.
+    pub const fn episode_key(&self) -> EpisodeKey {
+        EpisodeKey {
+            title_id: self.title_id,
+            season: self.season,
+            number: self.number,
+        }
+    }
+
+    /// Returns `true` when rating, mood, and note are all unset or blank.
+    pub fn is_empty(&self) -> bool {
+        self.rating.is_none()
+            && self.mood.is_none()
+            && self.note.as_deref().is_none_or(|n| n.trim().is_empty())
+    }
 }
 
 /// User-owned tracking record for a title in their library.
@@ -301,6 +403,20 @@ mod tests {
             name: "Good News About Hell".to_string(),
             air_date: NaiveDate::from_ymd_opt(2022, 2, 18),
             runtime: Some(57),
+            overview: Some("Mark leads a team of office workers.".to_string()),
+            still_path: Some("/s01e01.jpg".to_string()),
+            episode_type: Some("standard".to_string()),
+            tmdb_rating_tenths: Some(84),
+            tmdb_vote_count: Some(142),
+            crew: vec![EpisodeCrewMember {
+                name: "Ben Stiller".to_string(),
+                job: "Director".to_string(),
+            }],
+            guest_stars: vec![EpisodeGuestStar {
+                name: "Guest Actor".to_string(),
+                character: Some("Caller".to_string()),
+                profile_path: Some("/guest.jpg".to_string()),
+            }],
         };
         let json = serde_json::to_string(&regular).expect("serialize episode");
         let decoded: Episode = serde_json::from_str(&json).expect("deserialize episode");
@@ -322,6 +438,47 @@ mod tests {
         assert!(special.is_special());
         assert_eq!(special.air_date, None);
         assert_eq!(special.runtime, None);
+        assert_eq!(special.overview, None);
+        assert_eq!(special.tmdb_rating_tenths, None);
+        assert!(special.crew.is_empty());
+        assert!(special.guest_stars.is_empty());
+    }
+
+    #[test]
+    fn episode_feedback_round_trip_and_is_empty() {
+        let feedback = EpisodeFeedback {
+            title_id: TitleId::tv(95396),
+            season: 1,
+            number: 9,
+            rating: Some(5),
+            mood: Some(EpisodeMood::Tense),
+            note: Some("What an ending!".to_string()),
+            updated_at: utc_ts(1_765_800_000),
+        };
+        assert!(!feedback.is_empty());
+        assert_eq!(
+            feedback.episode_key(),
+            EpisodeKey {
+                title_id: TitleId::tv(95396),
+                season: 1,
+                number: 9,
+            }
+        );
+        let json = serde_json::to_string(&feedback).expect("serialize episode feedback");
+        let back: EpisodeFeedback =
+            serde_json::from_str(&json).expect("deserialize episode feedback");
+        assert_eq!(back, feedback);
+
+        let empty = EpisodeFeedback {
+            title_id: TitleId::tv(95396),
+            season: 1,
+            number: 9,
+            rating: None,
+            mood: None,
+            note: Some("   ".to_string()),
+            updated_at: utc_ts(1_765_800_000),
+        };
+        assert!(empty.is_empty());
     }
 
     #[test]

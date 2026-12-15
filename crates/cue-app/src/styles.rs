@@ -234,6 +234,7 @@ p {{
 }}
 
 .cue-row-title {{
+    display: block;
     font-family: var(--font-display);
     font-size: var(--fs-20);
     font-weight: 600;
@@ -241,6 +242,18 @@ p {{
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}}
+
+.cue-ep-link {{
+    display: block;
+    text-decoration: underline;
+    text-decoration-color: var(--hairline);
+    text-underline-offset: 3px;
+}}
+
+.cue-ep-link:hover {{
+    color: var(--accent);
+    text-decoration-color: var(--accent);
 }}
 
 .cue-row-meta {{
@@ -740,6 +753,290 @@ p {{
     border-top-color: var(--accent);
 }}
 
+/* Episode detail page */
+.cue-ep-hero {{
+    margin: -18px -16px 18px;
+    padding: 16px 16px 22px;
+    color: #E8EEF4;
+}}
+
+.cue-ep-still-wrap {{
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(19, 39, 61, 0.45);
+    margin-bottom: 14px;
+}}
+
+.cue-ep-still-img {{
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: filter 200ms ease, transform 200ms ease;
+}}
+
+.cue-ep-still-img.is-blurred {{
+    filter: blur(22px) brightness(0.75);
+    transform: scale(1.08);
+}}
+
+.cue-ep-still-fallback {{
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-display);
+    font-size: var(--fs-26);
+    font-weight: 700;
+    color: rgba(232, 238, 244, 0.85);
+    letter-spacing: 0.04em;
+}}
+
+.cue-ep-badges {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}}
+
+.cue-ep-code {{
+    font-size: var(--fs-14);
+    font-weight: 700;
+    color: #FFB224;
+    letter-spacing: 0.03em;
+}}
+
+.cue-ep-badge {{
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: rgba(232, 238, 244, 0.16);
+    border: 1px solid rgba(232, 238, 244, 0.28);
+    color: #E8EEF4;
+    font-size: var(--fs-12);
+    font-weight: 600;
+}}
+
+.cue-ep-title {{
+    font-family: var(--font-display);
+    font-size: var(--fs-26);
+    line-height: 1.15;
+    color: #E8EEF4;
+    margin: 2px 0 6px;
+}}
+
+.cue-ep-section {{
+    margin-bottom: 20px;
+}}
+
+.cue-ep-watch-row {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+}}
+
+.cue-ep-overview {{
+    font-size: var(--fs-16);
+    line-height: 1.55;
+    color: var(--text);
+}}
+
+.cue-ep-spoiler-card {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}}
+
+.cue-stars {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 10px 0;
+}}
+
+.cue-star-btn {{
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: 22px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}}
+
+.cue-star-btn.is-active {{
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--surface);
+}}
+
+.cue-community-box {{
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline);
+    background: var(--bg);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}}
+
+.cue-community-score {{
+    font-family: var(--font-display);
+    font-size: var(--fs-20);
+    font-weight: 700;
+    color: var(--seen);
+}}
+
+.cue-mood-row {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}}
+
+.cue-mood-pill {{
+    min-height: 40px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: var(--fs-14);
+    font-weight: 600;
+    cursor: pointer;
+}}
+
+.cue-mood-pill.is-selected {{
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}}
+
+.cue-note-input {{
+    width: 100%;
+    min-height: 88px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: var(--fs-16);
+    resize: vertical;
+}}
+
+.cue-credits-list {{
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: var(--fs-14);
+}}
+
+.cue-guest-strip {{
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+}}
+
+.cue-guest-card {{
+    flex: 0 0 112px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 6px;
+    padding: 10px 8px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+}}
+
+.cue-guest-avatar {{
+    width: 64px;
+    height: 64px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--bg);
+    border: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-display);
+    font-weight: 700;
+    color: var(--text-muted);
+}}
+
+.cue-guest-avatar img {{
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}}
+
+.cue-guest-name {{
+    font-size: var(--fs-12);
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.25;
+}}
+
+.cue-guest-char {{
+    font-size: var(--fs-12);
+    color: var(--text-muted);
+    line-height: 1.2;
+}}
+
+.cue-ep-nav-bar {{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--hairline);
+}}
+
+.cue-ep-nav-btn {{
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 48px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+}}
+
+.cue-ep-nav-btn.is-right {{
+    text-align: right;
+}}
+
+@media (prefers-reduced-motion: reduce) {{
+    .cue-ep-still-img {{
+        transition: none;
+    }}
+}}
+
 /* Wide screen framing */
 @media (min-width: 760px) {{
     .cue-app-frame {{
@@ -748,6 +1045,11 @@ p {{
     .cue-title-banner {{
         margin: -28px -24px 24px;
         padding: 20px 24px 28px;
+        border-radius: 0 0 10px 10px;
+    }}
+    .cue-ep-hero {{
+        margin: -28px -24px 24px;
+        padding: 20px 24px 26px;
         border-radius: 0 0 10px 10px;
     }}
 }}

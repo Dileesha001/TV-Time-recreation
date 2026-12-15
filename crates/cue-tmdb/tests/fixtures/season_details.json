@@ -9,9 +9,22 @@
       "season_number": 1,
       "episode_number": 1,
       "name": "Low Tide",
+      "overview": "A quiet coastal station picks up an unexplained transmission before dawn.",
       "air_date": "2024-03-15",
       "runtime": 52,
-      "still_path": "/s1e1.jpg"
+      "still_path": "/s1e1.jpg",
+      "episode_type": "standard",
+      "vote_average": 8.46,
+      "vote_count": 142,
+      "crew": [
+        { "name": "Maya Lin", "job": "Director", "department": "Directing" },
+        { "name": "Samira Patel", "job": "Writer", "department": "Writing" },
+        { "name": "Bob Gaffer", "job": "Gaffer", "department": "Lighting" }
+      ],
+      "guest_stars": [
+        { "name": "Elena Vance", "character": "Dr. Vera Ward", "profile_path": "/elena.jpg", "order": 1 },
+        { "name": "Jonas Reed", "character": "Harbor Pilot", "profile_path": null, "order": 0 }
+      ]
     },
     {
       "id": 50002,

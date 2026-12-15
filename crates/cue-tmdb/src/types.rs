@@ -97,8 +97,32 @@ pub struct TmdbSeasonSummary {
     pub poster_path: Option<String>,
 }
 
-/// Episode entry returned in `GET /3/tv/{id}/season/{n}` and `next_episode_to_air`.
+/// Crew entry attached to a TMDB episode (`GET /3/tv/{id}/season/{n}`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbCrewMember {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub job: Option<String>,
+    #[serde(default)]
+    pub department: Option<String>,
+}
+
+/// Guest star entry attached to a TMDB episode (`GET /3/tv/{id}/season/{n}`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbGuestStar {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub character: Option<String>,
+    #[serde(default)]
+    pub profile_path: Option<String>,
+    #[serde(default)]
+    pub order: Option<i32>,
+}
+
+/// Episode entry returned in `GET /3/tv/{id}/season/{n}` and `next_episode_to_air`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TmdbEpisode {
     #[serde(default)]
     pub id: Option<u64>,
@@ -116,10 +140,20 @@ pub struct TmdbEpisode {
     pub runtime: Option<i32>,
     #[serde(default)]
     pub still_path: Option<String>,
+    #[serde(default)]
+    pub episode_type: Option<String>,
+    #[serde(default)]
+    pub vote_average: Option<f64>,
+    #[serde(default)]
+    pub vote_count: Option<u32>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub crew: Vec<TmdbCrewMember>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub guest_stars: Vec<TmdbGuestStar>,
 }
 
 /// Response from `GET /3/tv/{id}`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TmdbTvDetails {
     pub id: u64,
     #[serde(default)]
@@ -185,7 +219,7 @@ pub struct TmdbMovieDetails {
 }
 
 /// Response from `GET /3/tv/{id}/season/{season_number}`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TmdbSeasonDetails {
     #[serde(default)]
     pub id: Option<u64>,

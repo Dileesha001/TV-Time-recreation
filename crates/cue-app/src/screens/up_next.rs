@@ -271,18 +271,35 @@ fn UpNextRow(row: UpNextRowData) -> Element {
                 drag_start_x.set(None);
                 drag_dx.set(0.0);
             },
-            Link {
-                to: Route::TitleDetail { kind, id },
-                class: "cue-row-main",
-                Poster {
-                    title_id,
-                    name: row.title.name.clone(),
-                    poster_path: row.title.poster_path.clone(),
-                    tint: row.title.tint.clone(),
+            div { class: "cue-row-main",
+                Link {
+                    to: Route::TitleDetail { kind: kind.clone(), id },
+                    Poster {
+                        title_id,
+                        name: row.title.name.clone(),
+                        poster_path: row.title.poster_path.clone(),
+                        tint: row.title.tint.clone(),
+                    }
                 }
                 div { class: "cue-row-info",
-                    div { class: "cue-row-title", "{row.title.name}" }
-                    div { class: "cue-row-meta cue-num", "{subtitle}" }
+                    Link {
+                        to: Route::TitleDetail { kind, id },
+                        class: "cue-row-title",
+                        "{row.title.name}"
+                    }
+                    if let Some(ref ep) = row.episode {
+                        Link {
+                            to: Route::EpisodeDetail {
+                                id: title_id.tmdb_id,
+                                season: ep.season,
+                                episode: ep.number,
+                            },
+                            class: "cue-ep-link cue-row-meta cue-num",
+                            "{subtitle}"
+                        }
+                    } else {
+                        div { class: "cue-row-meta cue-num", "{subtitle}" }
+                    }
                     div { class: "cue-progress-line cue-num",
                         div { class: "cue-progress-track",
                             div { class: "cue-progress-fill", style: "width: {pct}%;" }

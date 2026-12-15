@@ -100,6 +100,13 @@ pub fn generate_demo_dataset(count: usize, today: NaiveDate, now: DateTime<Utc>)
                 name: format!("Episode {ep_num}"),
                 air_date: Some(air_date),
                 runtime: Some(42),
+                overview: None,
+                still_path: None,
+                episode_type: None,
+                tmdb_rating_tenths: None,
+                tmdb_vote_count: None,
+                crew: Vec::new(),
+                guest_stars: Vec::new(),
             });
 
             let should_watch = match state {

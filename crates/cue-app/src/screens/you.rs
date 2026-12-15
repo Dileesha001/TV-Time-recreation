@@ -337,6 +337,9 @@ pub fn YouScreen() -> Element {
                         li { "Episodes: {pending.report.episodes_added} to add, {pending.report.episodes_skipped} skipped" }
                         li { "Tracked list: {pending.report.tracked_added} to add, {pending.report.tracked_skipped} skipped" }
                         li { "Watch history: {pending.report.watched_added} to add, {pending.report.watched_skipped} skipped" }
+                        if pending.report.feedback_added > 0 || pending.report.feedback_skipped > 0 {
+                            li { "Episode notes & ratings: {pending.report.feedback_added} to add, {pending.report.feedback_skipped} skipped" }
+                        }
                     }
                     div { style: "display: flex; gap: 8px; margin-top: 12px;",
                         button {

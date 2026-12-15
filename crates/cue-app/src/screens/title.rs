@@ -161,6 +161,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
         .iter()
         .map(|w| (w.season, w.number))
         .collect();
+    let feedback_map = state.episode_feedback.read().clone();
 
     let movie_watched = !watched_for_title.is_empty();
     let movie_release_label = title
@@ -170,7 +171,6 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
 
     let title_for_add = title.clone();
     let err_banner = refresh_error.read().clone();
-    let quiet_mode = state.settings.read().quiet_mode;
 
     rsx! {
         section {
@@ -323,39 +323,37 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                                 .unwrap_or_default();
                             let ep_name = ep.name.clone();
                             let ep_num = ep.number;
+                            let ep_rating_label = feedback_map
+                                .get(&ep_key)
+                                .and_then(|fb| fb.rating)
+                                .map(|r| format!(" · ★ {r}/5"))
+                                .unwrap_or_default();
                             rsx! {
                                 div { key: "{ep.season}-{ep.number}", class: "cue-row",
-                                    div { class: "cue-row-info",
-                                        div { class: "cue-row-title cue-num",
-                                            "E{ep_num:02} · {ep_name}"
-                                        }
-                                        div { class: "cue-row-meta cue-num",
-                                            "{air_label}{runtime_label}"
-                                        }
-                                    }
-                                    if !is_watched && ep.season > 0 {
-                                        button {
-                                            r#type: "button",
-                                            class: "cue-btn cue-btn-ghost cue-btn-sm",
-                                            aria_label: format!("Mark everything up to E{ep_num:02} watched"),
-                                            onclick: move |_| state.mark_up_to_episode(ep_key),
-                                            "Up to here"
+                                    Link {
+                                        to: Route::EpisodeDetail {
+                                            id,
+                                            season: ep.season,
+                                            episode: ep.number,
+                                        },
+                                        class: "cue-row-main",
+                                        div { class: "cue-row-info",
+                                            div { class: "cue-row-title cue-num",
+                                                "E{ep_num:02} · {ep_name}"
+                                            }
+                                            div { class: "cue-row-meta cue-num",
+                                                "{air_label}{runtime_label}{ep_rating_label}"
+                                            }
                                         }
                                     }
                                     TickButton {
                                         pressed: is_watched,
                                         aria_label: format!("Mark E{ep_num:02} {ep_name} watched"),
                                         on_tap: move |_| state.toggle_episode(ep_key),
-                                        on_hold: move |_| state.mark_up_to_episode(ep_key),
                                     }
                                 }
                             }
                         }
-                    }
-                }
-                if !quiet_mode {
-                    p { class: "cue-page-sub", style: "margin-top: 12px;",
-                        "Hold a tick (or choose Up to here) to mark everything up to an episode."
                     }
                 }
             }

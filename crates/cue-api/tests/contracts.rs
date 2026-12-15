@@ -61,9 +61,18 @@ fn trimmed_season_and_trending_match_cue_tmdb_and_map_to_core() {
     let trimmed_season = trim_season_details(SEASON_DETAILS_FIXTURE).expect("trim season details");
     let season: TmdbSeasonDetails =
         serde_json::from_str(&trimmed_season).expect("deserialize trimmed TmdbSeasonDetails");
+    assert_eq!(season.episodes[0].crew.len(), 2);
+    assert!(
+        season.episodes[0]
+            .crew
+            .iter()
+            .all(|m| m.job.as_deref() != Some("Gaffer"))
+    );
+    assert_eq!(season.episodes[0].guest_stars.len(), 2);
     let episodes = map_season_episodes(&season, 1001).expect("map season episodes");
     assert_eq!(episodes.len(), 3);
     assert_eq!(episodes[0].name, "Low Tide");
+    assert_eq!(episodes[0].tmdb_rating_tenths, Some(85));
     assert_eq!(episodes[2].name, "Untitled episode");
 
     let trimmed_trending = trim_trending_response(TRENDING_FIXTURE).expect("trim trending");

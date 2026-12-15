@@ -74,8 +74,22 @@ pub fn trim_movie_details(raw_json: &str) -> Result<String, ApiError> {
 
 /// Trims a TMDB `/3/tv/{id}/season/{n}` response via `cue_tmdb::TmdbSeasonDetails`.
 pub fn trim_season_details(raw_json: &str) -> Result<String, ApiError> {
-    let parsed: TmdbSeasonDetails =
+    let mut parsed: TmdbSeasonDetails =
         serde_json::from_str(raw_json).map_err(|_| ApiError::upstream_invalid_json())?;
+    for ep in &mut parsed.episodes {
+        ep.crew.retain(|member| {
+            matches!(
+                member.job.as_deref().map(str::trim),
+                Some("Director" | "Writer" | "Screenplay" | "Story" | "Teleplay")
+            ) && member.name.as_deref().is_some_and(|n| !n.trim().is_empty())
+        });
+        ep.crew.truncate(8);
+
+        ep.guest_stars.sort_by_key(|g| g.order.unwrap_or(i32::MAX));
+        ep.guest_stars
+            .retain(|g| g.name.as_deref().is_some_and(|n| !n.trim().is_empty()));
+        ep.guest_stars.truncate(10);
+    }
     serde_json::to_string(&parsed).map_err(|_| ApiError::internal())
 }
 
@@ -150,5 +164,47 @@ mod tests {
         let err = trim_tv_details("{not-json").unwrap_err();
         assert_eq!(err.status, 502);
         assert_eq!(err.code, "upstream_invalid_json");
+    }
+
+    #[test]
+    fn trims_season_crew_to_creative_roles_and_caps_guest_stars() {
+        let mut guest_stars = Vec::new();
+        for i in (0..15).rev() {
+            guest_stars.push(serde_json::json!({
+                "name": format!("Guest {i}"),
+                "character": format!("Role {i}"),
+                "order": i
+            }));
+        }
+        let raw = serde_json::json!({
+            "id": 100,
+            "season_number": 1,
+            "episodes": [{
+                "episode_number": 1,
+                "name": "Pilot",
+                "overview": "Plot summary.",
+                "still_path": "/still.jpg",
+                "episode_type": "standard",
+                "vote_average": 8.2,
+                "vote_count": 50,
+                "crew": [
+                    { "name": "Director One", "job": "Director" },
+                    { "name": "Writer One", "job": "Writer" },
+                    { "name": "Gaffer One", "job": "Gaffer" }
+                ],
+                "guest_stars": guest_stars
+            }]
+        })
+        .to_string();
+
+        let trimmed = trim_season_details(&raw).expect("trim season");
+        let parsed: TmdbSeasonDetails = serde_json::from_str(&trimmed).expect("reparse season");
+        let ep = &parsed.episodes[0];
+        assert_eq!(ep.overview.as_deref(), Some("Plot summary."));
+        assert_eq!(ep.still_path.as_deref(), Some("/still.jpg"));
+        assert_eq!(ep.crew.len(), 2);
+        assert!(ep.crew.iter().all(|m| m.job.as_deref() != Some("Gaffer")));
+        assert_eq!(ep.guest_stars.len(), 10);
+        assert_eq!(ep.guest_stars[0].name.as_deref(), Some("Guest 0"));
     }
 }

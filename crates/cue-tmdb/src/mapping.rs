@@ -1,7 +1,10 @@
 //! Conversion from tolerant TMDB responses into Cue's domain model.
 
 use chrono::NaiveDate;
-use cue_core::{Episode, Title, TitleId, TitleKind, TitleStatus};
+use cue_core::{
+    Episode, EpisodeCrewMember, EpisodeGuestStar, Title, TitleId, TitleKind, TitleStatus,
+};
+use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::types::{
@@ -119,6 +122,23 @@ pub fn map_movie_details(details: &TmdbMovieDetails) -> Result<Title, MappingErr
     })
 }
 
+const MAX_EPISODE_CREW: usize = 8;
+const MAX_EPISODE_GUEST_STARS: usize = 10;
+
+fn trimmed_non_empty(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn is_creative_crew_job(job: &str) -> bool {
+    matches!(
+        job,
+        "Director" | "Writer" | "Screenplay" | "Story" | "Teleplay"
+    )
+}
+
 /// Maps an episode, using the season response's number when the episode omits it.
 /// Season 0 specials are preserved as season 0 for core logic to handle deliberately.
 pub fn map_episode(
@@ -141,6 +161,58 @@ pub fn map_episode(
         .ok_or(MappingError(
             "TMDB episode is missing a valid episode number",
         ))?;
+
+    let vote_count = episode.vote_count.filter(|&c| c > 0);
+    let tmdb_rating_tenths = episode.vote_average.and_then(|avg| {
+        if !avg.is_finite() || avg <= 0.0 || episode.vote_count == Some(0) {
+            None
+        } else {
+            let tenths = (avg.clamp(0.0, 10.0) * 10.0).round() as u8;
+            (tenths > 0).then_some(tenths)
+        }
+    });
+
+    let mut seen_crew = BTreeSet::new();
+    let mut crew = Vec::new();
+    for member in &episode.crew {
+        let Some(job) = trimmed_non_empty(member.job.as_deref()) else {
+            continue;
+        };
+        if !is_creative_crew_job(&job) {
+            continue;
+        }
+        let Some(name) = trimmed_non_empty(member.name.as_deref()) else {
+            continue;
+        };
+        if seen_crew.insert((name.clone(), job.clone())) {
+            crew.push(EpisodeCrewMember { name, job });
+            if crew.len() >= MAX_EPISODE_CREW {
+                break;
+            }
+        }
+    }
+
+    let mut guest_indices: Vec<usize> = (0..episode.guest_stars.len()).collect();
+    guest_indices.sort_by_key(|&i| episode.guest_stars[i].order.unwrap_or(i32::MAX));
+    let mut seen_guests = BTreeSet::new();
+    let mut guest_stars = Vec::new();
+    for idx in guest_indices {
+        let g = &episode.guest_stars[idx];
+        let Some(name) = trimmed_non_empty(g.name.as_deref()) else {
+            continue;
+        };
+        if seen_guests.insert(name.clone()) {
+            guest_stars.push(EpisodeGuestStar {
+                name,
+                character: trimmed_non_empty(g.character.as_deref()),
+                profile_path: trimmed_non_empty(g.profile_path.as_deref()),
+            });
+            if guest_stars.len() >= MAX_EPISODE_GUEST_STARS {
+                break;
+            }
+        }
+    }
+
     Ok(Episode {
         title_id: TitleId::tv(tv_id),
         season,
@@ -157,6 +229,13 @@ pub fn map_episode(
             .runtime
             .filter(|runtime| *runtime >= 0)
             .and_then(|runtime| u32::try_from(runtime).ok()),
+        overview: trimmed_non_empty(episode.overview.as_deref()),
+        still_path: trimmed_non_empty(episode.still_path.as_deref()),
+        episode_type: trimmed_non_empty(episode.episode_type.as_deref()),
+        tmdb_rating_tenths,
+        tmdb_vote_count: vote_count,
+        crew,
+        guest_stars,
     })
 }
 

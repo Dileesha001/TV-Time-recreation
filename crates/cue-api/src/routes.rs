@@ -167,7 +167,7 @@ pub fn cache_key_url(route: &ApiRoute) -> Option<String> {
             kind.as_str()
         )),
         ApiRoute::Season { id, season } => {
-            Some(format!("https://cue-api.cache/v2/season/{id}/{season}"))
+            Some(format!("https://cue-api.cache/v3/season/{id}/{season}"))
         }
         ApiRoute::Trending => Some("https://cue-api.cache/v2/trending/week".to_string()),
         ApiRoute::Health => None,
@@ -181,7 +181,7 @@ pub fn cache_key_url(route: &ApiRoute) -> Option<String> {
 pub fn kv_cache_key(route: &ApiRoute) -> Option<String> {
     match route {
         ApiRoute::Title { kind, id } => Some(format!("title:v2:{}:{id}", kind.as_str())),
-        ApiRoute::Season { id, season } => Some(format!("season:v2:{id}:{season}")),
+        ApiRoute::Season { id, season } => Some(format!("season:v3:{id}:{season}")),
         ApiRoute::Trending => Some("trending:v2:week".to_string()),
         ApiRoute::Health | ApiRoute::Search { .. } => None,
     }
