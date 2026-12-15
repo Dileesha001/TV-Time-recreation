@@ -6,7 +6,7 @@ compatibility_date = "2026-11-27"
 command = "worker-build --release"
 
 [vars]
-ALLOWED_ORIGINS = "https://cue-app.pages.dev"
+ALLOWED_ORIGINS = "https://cue-app-d2i.pages.dev"
 CACHE_ONLY = "false"
 RATE_LIMIT_PER_MIN = "60"
 MISS_RATE_LIMIT_PER_MIN = "20"

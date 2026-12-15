@@ -15,7 +15,7 @@ const __dirname = path.dirname(__filename);
 const API_CRATE_DIR = path.resolve(__dirname, "..");
 const FIXTURES_DIR = path.resolve(API_CRATE_DIR, "../cue-tmdb/tests/fixtures");
 
-const ALLOWED_ORIGIN = "https://cue-app.pages.dev";
+const ALLOWED_ORIGIN = "https://cue-app-d2i.pages.dev";
 const DISALLOWED_ORIGIN = "https://evil.example";
 const FALLBACK_TEST_TOKEN = "test-secret-never-leak";
 

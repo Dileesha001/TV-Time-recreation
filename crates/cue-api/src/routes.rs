@@ -9,7 +9,7 @@ pub const MAX_QUERY_CHARS: usize = 100;
 pub const MAX_QUERY_BYTES: usize = 256;
 pub const MAX_TMDB_ID: u64 = 999_999_999;
 pub const MAX_SEASON_NUMBER: u32 = 1_000;
-pub const DEFAULT_ALLOWED_ORIGINS: &str = "https://cue-app.pages.dev";
+pub const DEFAULT_ALLOWED_ORIGINS: &str = "https://cue-app-d2i.pages.dev";
 
 /// Media kind accepted by `/api/title/{kind}/{id}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,12 +315,12 @@ mod tests {
 
     #[test]
     fn enforces_exact_cors_allowlist() {
-        let allowed = "https://cue-app.pages.dev, http://127.0.0.1:8080";
-        assert!(is_allowed_origin("https://cue-app.pages.dev", allowed));
+        let allowed = "https://cue-app-d2i.pages.dev, http://127.0.0.1:8080";
+        assert!(is_allowed_origin("https://cue-app-d2i.pages.dev", allowed));
         assert!(is_allowed_origin("http://127.0.0.1:8080", allowed));
         assert!(!is_allowed_origin("https://evil.example", allowed));
         assert!(!is_allowed_origin(
-            "https://cue-app.pages.dev.evil.com",
+            "https://cue-app-d2i.pages.dev.evil.com",
             allowed
         ));
         assert!(!is_allowed_origin("https://anything.example", "*"));
