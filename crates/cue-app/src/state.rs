@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use cue_core::{
     Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, Settings, Store, StoreResult,
     ThemePreference, Title, TitleId, TitleKind, TrackedTitle, TrackingState, WatchChangeSet,
-    WatchedEpisode, mark_episode, mark_movie, mark_season, mark_show, mark_up_to, rewatch_episode,
+    WatchedEpisode, mark_movie, mark_season, mark_show, mark_up_to, rewatch_episode,
     undo_watch_change, unmark_episode, unmark_movie,
 };
 use cue_tmdb::{map_movie_details, map_season_episodes, map_tv_details};
@@ -46,6 +46,21 @@ fn tracking_status_label(state: TrackingState) -> &'static str {
         TrackingState::Completed => "Done",
         TrackingState::Paused => "Paused",
         TrackingState::Dropped => "Dropped",
+    }
+}
+
+/// Toggles an episode using "mark everything up to here" on unwatched episodes and
+/// single-episode unmark on already-watched episodes.
+pub async fn toggle_episode_with_up_to<S: Store>(
+    store: &S,
+    key: EpisodeKey,
+    already_watched: bool,
+    now: DateTime<Utc>,
+) -> StoreResult<WatchChangeSet> {
+    if already_watched {
+        unmark_episode(store, key).await
+    } else {
+        mark_up_to(store, key, now).await
     }
 }
 
@@ -370,7 +385,8 @@ impl AppState {
         );
     }
 
-    /// Marks or unmarks a single episode immediately, writing locally first and offering Undo.
+    /// Marks all non-special episodes up to and including `key` watched (or unmarks `key` if already watched)
+    /// immediately, writing locally first and offering 5-second Undo.
     pub fn toggle_episode(&mut self, key: EpisodeKey) {
         let already_watched = self.watched.peek().iter().any(|w| w.episode_key() == key);
         let needs_tracking = !already_watched
@@ -396,18 +412,16 @@ impl AppState {
                 let _ =
                     persist_status_change(&store, key.title_id, TrackingState::Watching, now).await;
             }
-            let res = if already_watched {
-                unmark_episode(&store, key).await
-            } else {
-                mark_episode(&store, key, now).await
-            };
-            match res {
+            match toggle_episode_with_up_to(&store, key, already_watched, now).await {
                 Ok(changes) if !changes.is_empty() => {
+                    let added_count = changes.added.len();
                     state.apply_watch_change_to_signal(&changes);
                     let label = if already_watched {
-                        "Unmarked watched."
+                        "Unmarked watched.".to_string()
+                    } else if added_count == 1 {
+                        "Marked watched.".to_string()
                     } else {
-                        "Marked watched."
+                        format!("Marked {added_count} episodes watched.")
                     };
                     state.show_undo(label, UndoAction::Watch(changes));
                 }
@@ -536,29 +550,6 @@ impl AppState {
                     format!("Marked {count} episodes watched."),
                     UndoAction::Watch(changes),
                 );
-            }
-        });
-    }
-
-    /// Marks every non-special episode up to and including `target` watched with 5-second Undo.
-    #[allow(dead_code)]
-    pub fn mark_up_to_episode(&mut self, target: EpisodeKey) {
-        let store = self.store.read().clone();
-        let mut state = *self;
-        let now = now_utc();
-
-        spawn(async move {
-            if let Ok(changes) = mark_up_to(&store, target, now).await
-                && !changes.is_empty()
-            {
-                let count = changes.added.len();
-                state.apply_watch_change_to_signal(&changes);
-                let label = if count == 1 {
-                    "Marked watched.".to_string()
-                } else {
-                    format!("Marked {count} episodes watched.")
-                };
-                state.show_undo(label, UndoAction::Watch(changes));
             }
         });
     }
@@ -936,6 +927,87 @@ mod tests {
                 store.get_tracked_title(id).await.unwrap().map(|t| t.state),
                 Some(TrackingState::Watching)
             );
+        });
+    }
+
+    #[test]
+    fn toggle_episode_marks_up_to_target_and_unmarks_single_episode() {
+        use chrono::NaiveDate;
+
+        block_on(async {
+            let store = KeyedStore::new(SimKvDb::new());
+            let id = TitleId::tv(95396);
+            let now = DateTime::from_timestamp(1_765_800_000, 0).expect("valid ts");
+
+            let make_ep = |season: u32, number: u32| Episode {
+                title_id: id,
+                season,
+                number,
+                name: format!("S{season:02}E{number:02}"),
+                air_date: NaiveDate::from_ymd_opt(2024, 1, 1),
+                runtime: Some(45),
+                overview: None,
+                still_path: None,
+                episode_type: None,
+                tmdb_rating_tenths: None,
+                tmdb_vote_count: None,
+                crew: Vec::new(),
+                guest_stars: Vec::new(),
+            };
+            store
+                .put_episodes(vec![
+                    make_ep(0, 1),
+                    make_ep(1, 1),
+                    make_ep(1, 2),
+                    make_ep(1, 3),
+                    make_ep(1, 4),
+                ])
+                .await
+                .unwrap();
+
+            let s1e3 = EpisodeKey {
+                title_id: id,
+                season: 1,
+                number: 3,
+            };
+            let added = toggle_episode_with_up_to(&store, s1e3, false, now)
+                .await
+                .expect("mark up to s1e3");
+            assert_eq!(added.added.len(), 3);
+            let watched_nums: Vec<(u32, u32)> = store
+                .list_watched_episodes(Some(id))
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|w| (w.season, w.number))
+                .collect();
+            assert_eq!(watched_nums, vec![(1, 1), (1, 2), (1, 3)]);
+
+            // Tapping an already-watched episode unmarks only that single episode.
+            let unmarked = toggle_episode_with_up_to(&store, s1e3, true, now)
+                .await
+                .expect("unmark s1e3");
+            assert_eq!(unmarked.removed.len(), 1);
+            let remaining: Vec<(u32, u32)> = store
+                .list_watched_episodes(Some(id))
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|w| (w.season, w.number))
+                .collect();
+            assert_eq!(remaining, vec![(1, 1), (1, 2)]);
+
+            // Specials mark only that special episode.
+            let special = EpisodeKey {
+                title_id: id,
+                season: 0,
+                number: 1,
+            };
+            let special_change = toggle_episode_with_up_to(&store, special, false, now)
+                .await
+                .expect("mark special");
+            assert_eq!(special_change.added.len(), 1);
+            assert_eq!(special_change.added[0].season, 0);
         });
     }
 }
