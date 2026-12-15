@@ -1,0 +1,88 @@
+//! Root Dioxus component, router, and theme host.
+
+use dioxus::prelude::*;
+
+use cue_core::ThemePreference;
+
+use crate::state::AppState;
+use crate::styles::build_stylesheet;
+
+mod route_def {
+    // `dioxus-router-macro 0.7.10` emits an internal `unreachable_code` pattern
+    // on sibling generated `impl` items under newer `rustc` versions.
+    #![allow(unreachable_code)]
+
+    use dioxus::prelude::*;
+
+    use crate::components::shell::AppShell;
+    use crate::screens::about::AboutScreen as About;
+    use crate::screens::discover::DiscoverScreen as Discover;
+    use crate::screens::library::LibraryScreen as Library;
+    use crate::screens::search::SearchScreen as Search;
+    use crate::screens::title::TitleDetailScreen as TitleDetail;
+    use crate::screens::up_next::UpNextScreen as UpNext;
+    use crate::screens::you::YouScreen as You;
+
+    /// Client-side routes for the 4 tabs plus Search, Title detail, and About/Credits pages.
+    #[derive(Routable, Clone, PartialEq)]
+    pub enum Route {
+        #[layout(AppShell)]
+        #[route("/")]
+        UpNext {},
+        #[route("/library")]
+        Library {},
+        #[route("/discover")]
+        Discover {},
+        #[route("/you")]
+        You {},
+        #[route("/search")]
+        Search {},
+        #[route("/title/:kind/:id")]
+        TitleDetail { kind: String, id: u64 },
+        #[route("/about")]
+        About {},
+        #[end_layout]
+        #[route("/:..segments")]
+        NotFound { segments: Vec<String> },
+    }
+
+    #[component]
+    fn NotFound(segments: Vec<String>) -> Element {
+        let _ = segments;
+        rsx! {
+            div { class: "cue-app-frame",
+                div { class: "cue-empty",
+                    p { "Page not found." }
+                    div { style: "margin-top: 14px;",
+                        Link { to: Route::UpNext {}, class: "cue-btn cue-btn-accent", "Go to Next" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub use route_def::Route;
+
+#[component]
+pub fn App() -> Element {
+    let state = AppState::use_init();
+    use_context_provider(|| state);
+
+    let theme_attr = match state.settings.read().theme {
+        ThemePreference::System => "system",
+        ThemePreference::Dark => "dark",
+        ThemePreference::Light => "light",
+    };
+
+    let css = use_memo(build_stylesheet);
+
+    rsx! {
+        style { "{css}" }
+        div {
+            class: "cue-theme-root",
+            "data-theme": "{theme_attr}",
+            Router::<Route> {}
+        }
+    }
+}

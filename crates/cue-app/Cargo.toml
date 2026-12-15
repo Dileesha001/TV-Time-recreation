@@ -3,8 +3,60 @@ name = "cue-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
+chrono = { workspace = true }
 cue-core = { path = "../cue-core" }
 cue-tmdb = { path = "../cue-tmdb" }
-dioxus = { version = "0.7", features = ["web"] }
+dioxus = { version = "0.7", features = ["web", "router"] }
+js-sys = "0.3"
+serde = { workspace = true }
+serde_json = { workspace = true }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+    "AbortController",
+    "AbortSignal",
+    "Blob",
+    "BlobPropertyBag",
+    "CanvasRenderingContext2d",
+    "Document",
+    "DomException",
+    "DomStringList",
+    "Element",
+    "Event",
+    "EventTarget",
+    "Headers",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlImageElement",
+    "IdbCursor",
+    "IdbCursorWithValue",
+    "IdbDatabase",
+    "IdbFactory",
+    "IdbKeyRange",
+    "IdbObjectStore",
+    "IdbObjectStoreParameters",
+    "IdbOpenDbRequest",
+    "IdbRequest",
+    "IdbTransaction",
+    "IdbTransactionMode",
+    "IdbVersionChangeEvent",
+    "ImageData",
+    "MediaQueryList",
+    "Navigator",
+    "Request",
+    "RequestInit",
+    "RequestMode",
+    "Response",
+    "Url",
+    "Window",
+]
+
+[dev-dependencies]
+futures-executor = { workspace = true }

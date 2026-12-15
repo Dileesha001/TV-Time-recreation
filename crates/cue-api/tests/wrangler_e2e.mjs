@@ -104,6 +104,7 @@ function startMockTmdbServer() {
           return total;
         },
         close() {
+          server.closeAllConnections?.();
           return new Promise((res) => server.close(() => res()));
         },
       });
@@ -111,8 +112,17 @@ function startMockTmdbServer() {
   });
 }
 
-function killProcessTree(child) {
-  if (!child || child.exitCode !== null) {
+async function killProcessTree(child) {
+  if (!child) {
+    return;
+  }
+  try {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  } catch {
+    // Ignore stream teardown errors.
+  }
+  if (child.exitCode !== null) {
     return;
   }
   if (process.platform === "win32") {
@@ -120,7 +130,17 @@ function killProcessTree(child) {
       stdio: "ignore",
     });
   } else {
-    child.kill("SIGTERM");
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      // Process group may already be gone.
+    }
+    await sleep(200);
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      // Process group exited cleanly on SIGTERM.
+    }
   }
 }
 
@@ -161,9 +181,11 @@ async function startWranglerDev({ mockPort, persistDir, extraVars = {} }) {
 
   let child;
   const logs = [];
+  const detached = process.platform !== "win32";
   if (process.env.WRANGLER_BIN) {
     child = spawn(process.env.WRANGLER_BIN, wranglerArgs, {
       cwd: API_CRATE_DIR,
+      detached,
       stdio: ["ignore", "pipe", "pipe"],
     });
   } else if (process.platform === "win32") {
@@ -174,6 +196,7 @@ async function startWranglerDev({ mockPort, persistDir, extraVars = {} }) {
   } else {
     child = spawn("npx", ["--yes", "wrangler@4", ...wranglerArgs], {
       cwd: API_CRATE_DIR,
+      detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
   }
@@ -196,7 +219,7 @@ async function startWranglerDev({ mockPort, persistDir, extraVars = {} }) {
           return {
             baseUrl,
             stop: async () => {
-              killProcessTree(child);
+              await killProcessTree(child);
               await sleep(250);
             },
           };
@@ -208,7 +231,7 @@ async function startWranglerDev({ mockPort, persistDir, extraVars = {} }) {
     await sleep(300);
   }
 
-  killProcessTree(child);
+  await killProcessTree(child);
   throw new Error(
     `Timed out waiting for wrangler dev at ${baseUrl}:\n${logs.join("")}`,
   );
@@ -504,7 +527,11 @@ async function runSuite() {
   }
 }
 
-runSuite().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+runSuite()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

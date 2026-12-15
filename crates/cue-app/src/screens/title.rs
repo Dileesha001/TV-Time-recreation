@@ -1,0 +1,364 @@
+//! Title detail screen: flat poster-tint header, status controls, season chips, and episode ticks.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use dioxus::prelude::*;
+
+use cue_core::{Episode, TitleId, TitleKind, TitleStatus, TrackingState, calculate_title_progress};
+
+use crate::app::Route;
+use crate::clock::local_today;
+use crate::components::poster::Poster;
+use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
+use crate::components::tick::TickButton;
+use crate::state::AppState;
+use crate::tint::fallback_tint_for_id;
+
+fn parse_kind(raw: &str) -> Option<TitleKind> {
+    match raw {
+        "tv" => Some(TitleKind::Tv),
+        "movie" => Some(TitleKind::Movie),
+        _ => None,
+    }
+}
+
+fn status_label(status: TitleStatus) -> &'static str {
+    match status {
+        TitleStatus::ReturningSeries => "Returning series",
+        TitleStatus::InProduction => "In production",
+        TitleStatus::Planned => "Planned",
+        TitleStatus::Ended => "Ended",
+        TitleStatus::Canceled => "Canceled",
+        TitleStatus::Released => "Released",
+        TitleStatus::Unknown => "Status unknown",
+    }
+}
+
+fn tracking_from_str(raw: &str) -> TrackingState {
+    match raw {
+        "watching" => TrackingState::Watching,
+        "planned" => TrackingState::Planned,
+        "completed" => TrackingState::Completed,
+        "paused" => TrackingState::Paused,
+        "dropped" => TrackingState::Dropped,
+        _ => TrackingState::Watching,
+    }
+}
+
+fn tracking_to_str(state: TrackingState) -> &'static str {
+    match state {
+        TrackingState::Watching => "watching",
+        TrackingState::Planned => "planned",
+        TrackingState::Completed => "completed",
+        TrackingState::Paused => "paused",
+        TrackingState::Dropped => "dropped",
+    }
+}
+
+#[component]
+pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
+    let mut state = use_context::<AppState>();
+    let Some(parsed_kind) = parse_kind(&kind) else {
+        return rsx! {
+            div { class: "cue-notice", role: "alert",
+                p { "Invalid title address." }
+                div { style: "margin-top: 10px;",
+                    Link { to: Route::UpNext {}, class: "cue-btn", "Back to Next" }
+                }
+            }
+        };
+    };
+
+    let title_id = TitleId::new(parsed_kind, id);
+    let mut refresh_error = use_signal(|| None::<String>);
+    let mut refreshing = use_signal(|| false);
+    let mut selected_season = use_signal(|| None::<u32>);
+    let mut fetched_for = use_signal(|| None::<TitleId>);
+
+    use_effect(move || {
+        if *fetched_for.peek() == Some(title_id) {
+            return;
+        }
+        fetched_for.set(Some(title_id));
+        selected_season.set(None);
+        refresh_error.set(None);
+        refreshing.set(true);
+
+        let mut st = state;
+        spawn(async move {
+            let res = st.refresh_title_from_api(title_id).await;
+            refreshing.set(false);
+            if let Err(err) = res {
+                refresh_error.set(Some(err.user_message()));
+            }
+        });
+    });
+
+    let title_opt = state.titles.read().get(&title_id).cloned();
+    let tracked_opt = state.tracked.read().get(&title_id).cloned();
+    let episodes = state
+        .episodes
+        .read()
+        .get(&title_id)
+        .cloned()
+        .unwrap_or_default();
+    let watched_for_title: Vec<_> = state
+        .watched
+        .read()
+        .iter()
+        .filter(|w| w.title_id == title_id)
+        .cloned()
+        .collect();
+
+    let Some(title) = title_opt else {
+        return rsx! {
+            header { class: "cue-top-bar",
+                Link { to: Route::UpNext {}, class: "cue-text-link", "← Back" }
+            }
+            if *refreshing.read() {
+                div { class: "cue-notice", role: "status", "Loading title…" }
+            } else if let Some(err_msg) = refresh_error.read().clone() {
+                div { class: "cue-notice", role: "alert",
+                    p { "{err_msg}" }
+                }
+            } else {
+                div { class: "cue-empty", p { "Title not found in saved data." } }
+            }
+        };
+    };
+
+    let header_tint = title
+        .tint
+        .clone()
+        .unwrap_or_else(|| fallback_tint_for_id(title_id));
+    let year_part = title
+        .first_air_date
+        .map(|d| d.format("%Y").to_string())
+        .unwrap_or_else(|| "Year TBA".to_string());
+    let kind_label = match title.kind {
+        TitleKind::Tv => "TV",
+        TitleKind::Movie => "Movie",
+    };
+    let progress = calculate_title_progress(&title, &episodes, &watched_for_title, local_today());
+
+    let mut seasons_map: BTreeMap<u32, Vec<Episode>> = BTreeMap::new();
+    for ep in &episodes {
+        seasons_map.entry(ep.season).or_default().push(ep.clone());
+    }
+    let season_numbers: Vec<u32> = seasons_map.keys().copied().collect();
+    let active_season = selected_season
+        .read()
+        .filter(|s| seasons_map.contains_key(s))
+        .or_else(|| {
+            season_numbers
+                .iter()
+                .copied()
+                .find(|&s| s > 0)
+                .or_else(|| season_numbers.first().copied())
+        });
+
+    let watched_set: BTreeSet<(u32, u32)> = watched_for_title
+        .iter()
+        .map(|w| (w.season, w.number))
+        .collect();
+
+    let movie_watched = !watched_for_title.is_empty();
+    let movie_release_label = title
+        .first_air_date
+        .map(|d| format!("Release date: {d}"))
+        .unwrap_or_else(|| "Release date: TBA".to_string());
+
+    let title_for_add = title.clone();
+    let err_banner = refresh_error.read().clone();
+    let quiet_mode = state.settings.read().quiet_mode;
+
+    rsx! {
+        section {
+            class: "cue-title-banner",
+            style: "background: {header_tint};",
+            div { class: "cue-title-banner-nav",
+                Link { to: Route::UpNext {}, "← Next" }
+                Link { to: Route::Library {}, "Library" }
+            }
+            div { class: "cue-title-hero",
+                Poster {
+                    title_id,
+                    name: title.name.clone(),
+                    poster_path: title.poster_path.clone(),
+                    tint: Some(header_tint.clone()),
+                    size: "w185",
+                    large: true,
+                }
+                div { style: "flex: 1; min-width: 0;",
+                    h1 { "{title.name}" }
+                    div { class: "cue-title-meta cue-num",
+                        "{kind_label} · {year_part} · {status_label(title.status)}"
+                    }
+                    if progress.total_aired > 0 {
+                        div { class: "cue-title-meta cue-num",
+                            "{progress.watched} of {progress.total_aired} watched ({progress.percent}%)"
+                        }
+                    }
+                    div { class: "cue-title-controls",
+                        if let Some(ref tr) = tracked_opt {
+                            select {
+                                aria_label: "Tracking status",
+                                value: "{tracking_to_str(tr.state)}",
+                                onchange: move |evt| {
+                                    state.set_tracking_state(title_id, tracking_from_str(&evt.value()));
+                                },
+                                option { value: "watching", "Watching" }
+                                option { value: "planned", "Planned" }
+                                option { value: "completed", "Done" }
+                                option { value: "paused", "Paused" }
+                                option { value: "dropped", "Dropped" }
+                            }
+                            button {
+                                r#type: "button",
+                                onclick: move |_| state.remove_from_library(title_id),
+                                "Remove"
+                            }
+                        } else {
+                            button {
+                                r#type: "button",
+                                onclick: move |_| state.track_title(title_for_add.clone(), TrackingState::Watching),
+                                "Add to Watching"
+                            }
+                            button {
+                                r#type: "button",
+                                onclick: move |_| state.track_title(title.clone(), TrackingState::Planned),
+                                "Add to Planned"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        OfflineBanner {}
+
+        if let Some(_msg) = err_banner {
+            ErrorBanner {
+                message: COPY_LOAD_ERROR.to_string(),
+                on_retry: move |_| fetched_for.set(None),
+            }
+        }
+
+        if parsed_kind == TitleKind::Movie {
+            div { style: "display: flex; flex-direction: column; gap: 16px;",
+                p { class: "cue-page-sub cue-num", "{movie_release_label}" }
+                div {
+                    TickButton {
+                        pressed: movie_watched,
+                        aria_label: if movie_watched { "Unmark movie watched".to_string() } else { "Mark movie watched".to_string() },
+                        text_label: Some(if movie_watched { "Watched".to_string() } else { "Mark watched".to_string() }),
+                        on_tap: move |_| state.toggle_movie(title_id),
+                    }
+                }
+            }
+        } else if season_numbers.is_empty() {
+            div { class: "cue-empty",
+                if *refreshing.read() {
+                    p { "Loading episodes…" }
+                } else {
+                    p { "No episode list saved yet." }
+                }
+            }
+        } else {
+            div { class: "cue-chips-bar",
+                div { class: "cue-chips", role: "tablist", aria_label: "Seasons",
+                    for s_num in &season_numbers {
+                        {
+                            let s = *s_num;
+                            let is_active = active_season == Some(s);
+                            let chip_class = if is_active { "cue-chip is-active cue-num" } else { "cue-chip cue-num" };
+                            let label = if s == 0 { "Specials".to_string() } else { format!("Season {s}") };
+                            rsx! {
+                                button {
+                                    key: "s-{s}",
+                                    r#type: "button",
+                                    role: "tab",
+                                    aria_selected: if is_active { "true" } else { "false" },
+                                    class: "{chip_class}",
+                                    onclick: move |_| selected_season.set(Some(s)),
+                                    "{label}"
+                                }
+                            }
+                        }
+                    }
+                }
+                div { style: "display: flex; gap: 8px; flex-wrap: wrap;",
+                    if let Some(s) = active_season {
+                        button {
+                            r#type: "button",
+                            class: "cue-btn cue-btn-sm",
+                            onclick: move |_| state.mark_season_watched(title_id, s),
+                            "Mark season"
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "cue-btn cue-btn-sm",
+                        onclick: move |_| state.mark_whole_show(title_id),
+                        "Mark show"
+                    }
+                }
+            }
+
+            if let Some(s) = active_season
+                && let Some(season_eps) = seasons_map.get(&s)
+            {
+                div { class: "cue-list",
+                    for ep in season_eps {
+                        {
+                            let ep_key = ep.key();
+                            let is_watched = watched_set.contains(&(ep.season, ep.number));
+                            let air_label = ep
+                                .air_date
+                                .map(|d| d.to_string())
+                                .unwrap_or_else(|| "TBA".to_string());
+                            let runtime_label = ep
+                                .runtime
+                                .map(|m| format!(" · {m} min"))
+                                .unwrap_or_default();
+                            let ep_name = ep.name.clone();
+                            let ep_num = ep.number;
+                            rsx! {
+                                div { key: "{ep.season}-{ep.number}", class: "cue-row",
+                                    div { class: "cue-row-info",
+                                        div { class: "cue-row-title cue-num",
+                                            "E{ep_num:02} · {ep_name}"
+                                        }
+                                        div { class: "cue-row-meta cue-num",
+                                            "{air_label}{runtime_label}"
+                                        }
+                                    }
+                                    if !is_watched && ep.season > 0 {
+                                        button {
+                                            r#type: "button",
+                                            class: "cue-btn cue-btn-ghost cue-btn-sm",
+                                            aria_label: format!("Mark everything up to E{ep_num:02} watched"),
+                                            onclick: move |_| state.mark_up_to_episode(ep_key),
+                                            "Up to here"
+                                        }
+                                    }
+                                    TickButton {
+                                        pressed: is_watched,
+                                        aria_label: format!("Mark E{ep_num:02} {ep_name} watched"),
+                                        on_tap: move |_| state.toggle_episode(ep_key),
+                                        on_hold: move |_| state.mark_up_to_episode(ep_key),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !quiet_mode {
+                    p { class: "cue-page-sub", style: "margin-top: 12px;",
+                        "Hold a tick (or choose Up to here) to mark everything up to an episode."
+                    }
+                }
+            }
+        }
+    }
+}

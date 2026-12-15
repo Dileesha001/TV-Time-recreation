@@ -155,54 +155,54 @@ Goal: all logic exists and is tested before any real UI.
 
 Goal: you can track a real season end to end, offline, and export it.
 
-- [ ] **2.1 App shell and theme** `[AI]` L
+- [x] **2.1 App shell and theme** `[AI]` L
   - Dioxus router with four tabs (Next, Library, Discover, You).
   - CSS variables for the palette: Harbor `#13273D`, Deck `#1D3A57`, Fog `#E8EEF4`, Slate `#8FA6BD`, Standby `#FFB224`, Seen `#3CC9A8` (light theme per the blueprint).
   - Self-host the two fonts (Bricolage Grotesque, Atkinson Hyperlegible Next); type scale 12/14/16/20/26/34.
   - Done when: empty tabs render in both themes with correct fonts.
-- [ ] **2.2 Browser storage adapter** `[AI]` L
+- [x] **2.2 Browser storage adapter** `[AI]` L
   - Implement `Store` on IndexedDB (verify the current crate options); add schema versioning and migrations.
   - Done when: data survives a reload; browser tests pass.
-- [ ] **2.3 API client** `[AI]` M
+- [x] **2.3 API client** `[AI]` M
   - Fetch with timeouts, retry once, offline detection, typed errors.
   - Done when: offline mode returns a clear error state instead of hanging.
-- [ ] **2.4 Search screen** `[AI]` M
+- [x] **2.4 Search screen** `[AI]` M
   - Debounced search; rows with poster, name, year, kind; add to Watching or Planned.
   - Done when: searching and adding a show takes under 30 seconds.
-- [ ] **2.5 Title page** `[AI]` L
+- [x] **2.5 Title page** `[AI]` L
   - Header, metadata, status control, season chips, episode list; movie variant with one tick.
   - Done when: a TV and a movie page both render from cached data offline.
-- [ ] **2.6 Poster tint** `[AI]` M
+- [x] **2.6 Poster tint** `[AI]` M
   - Compute one dominant colour from the poster on first view; clamp lightness so text keeps AA contrast; store it on the `Title`.
   - Done when: three very different posters all produce readable headers.
-- [ ] **2.7 The tick component** `[AI]` M
+- [x] **2.7 The tick component** `[AI]` M
   - Real `<button>` with `aria-pressed`, at least 48 px target, fills to Seen in about 200 ms, `navigator.vibrate` where available, respects reduced motion.
   - Done when: it works with mouse, touch, keyboard and a screen reader.
-- [ ] **2.8 Mark actions and Undo** `[AI]` M
+- [x] **2.8 Mark actions and Undo** `[AI]` M
   - Tick on episode; "Mark season"; hold a tick for "mark everything up to here" (also available as a menu item for keyboard and screen reader users); 5-second Undo bar.
   - Done when: each action is reversible and takes under 100 ms to show.
-- [ ] **2.9 Up Next screen** `[AI]` L
+- [x] **2.9 Up Next screen** `[AI]` L
   - List from `cue-core`; swipe right to mark; "Caught up" section with next air date; header line "N episodes air today".
   - Done when: marking an episode updates the list immediately and offline.
-- [ ] **2.10 Library screen** `[AI]` L
+- [x] **2.10 Library screen** `[AI]` L
   - Status tabs, sort (last watched, name, progress), search within library, virtualised list.
   - Done when: scrolling 500 titles stays smooth.
-- [ ] **2.11 Status changes and removal** `[AI]` S
+- [x] **2.11 Status changes and removal** `[AI]` S
   - Change status; remove from library with Undo.
   - Done when: both are reversible.
-- [ ] **2.12 Export and import UI** `[AI]` M
+- [x] **2.12 Export and import UI** `[AI]` M
   - In You tab: download JSON and CSV; import JSON with a preview showing what will be added or skipped.
   - Done when: export, wipe, import restores everything.
-- [ ] **2.13 Settings** `[AI]` S
+- [x] **2.13 Settings** `[AI]` S
   - Theme (system/dark/light), region, quiet mode (hides all optional prompts), delete all data (with one confirmation).
   - Done when: settings persist and apply instantly.
-- [ ] **2.14 Empty, error and offline states** `[AI]` S
+- [x] **2.14 Empty, error and offline states** `[AI]` S
   - Use the copy from the blueprint's "Writing in the interface" table; every error says what happened and what to do.
   - Done when: each screen has all three states.
-- [ ] **2.15 TMDB attribution** `[AI]` S
+- [x] **2.15 TMDB attribution** `[AI]` S
   - About/Credits screen with the approved TMDB logo and the required "uses the TMDB API but is not endorsed or certified by TMDB" statement.
   - Done when: it matches TMDB's current attribution rules (check task 0.3 notes).
-- [ ] **2.16 Demo data generator** `[AI]` S
+- [x] **2.16 Demo data generator** `[AI]` S
   - Dev-only seed of 500 titles for performance testing.
   - Done when: it is excluded from release builds.
 - [ ] **2.17 Real-world test** `[YOU]` M

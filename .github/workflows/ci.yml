@@ -13,6 +13,7 @@ jobs:
   check:
     name: Format, Clippy, Test, WASM Size
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout (SHA-256 repo)
@@ -51,6 +52,7 @@ jobs:
           cargo binstall -y worker-build@0.9.0
 
       - name: API E2E tests (wrangler dev)
+        timeout-minutes: 5
         run: node crates/cue-api/tests/wrangler_e2e.mjs
 
       - name: Build WASM release

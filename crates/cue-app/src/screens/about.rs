@@ -1,0 +1,48 @@
+//! About & Credits screen with approved TMDB attribution and open-source licenses.
+
+use dioxus::prelude::*;
+
+use crate::app::Route;
+use crate::components::status_banner::OfflineBanner;
+
+const TMDB_LOGO: Asset = asset!("/assets/tmdb-logo.svg");
+
+#[component]
+pub fn AboutScreen() -> Element {
+    rsx! {
+        header { class: "cue-top-bar",
+            h1 { class: "cue-page-title", "About Cue" }
+            Link { to: Route::You {}, class: "cue-text-link", "← You" }
+        }
+
+        OfflineBanner {}
+
+        section { style: "margin-bottom: 24px;",
+            h2 { class: "cue-about-brand", "Cue" }
+            p { class: "cue-page-sub",
+                "A fast, calm TV and movie tracker. Your watch list and history live on your own device with no accounts, no ads, and no tracking."
+            }
+        }
+
+        section { class: "cue-card-box", style: "margin-bottom: 24px;",
+            h2 { class: "cue-section-heading", style: "margin-top: 0;", "Catalog data" }
+            div { style: "margin: 10px 0 12px;",
+                img {
+                    src: "{TMDB_LOGO}",
+                    alt: "The Movie Database (TMDB)",
+                    class: "cue-tmdb-logo",
+                }
+            }
+            p { class: "cue-page-sub",
+                "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
+            }
+        }
+
+        section {
+            h2 { class: "cue-section-heading", "Open source & fonts" }
+            p { class: "cue-page-sub",
+                "Cue is open-source software licensed under the MIT License. Typography is self-hosted offline using Bricolage Grotesque and Atkinson Hyperlegible Next under the SIL Open Font License 1.1."
+            }
+        }
+    }
+}
