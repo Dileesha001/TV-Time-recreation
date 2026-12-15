@@ -16,6 +16,7 @@ use crate::state::AppState;
 use crate::styles::build_stylesheet;
 
 /// Client-side routes for the 4 tabs plus Search, Title detail, and About/Credits pages.
+#[allow(unreachable_code)]
 #[derive(Routable, Clone, PartialEq)]
 pub enum Route {
     #[layout(AppShell)]
