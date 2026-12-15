@@ -20,6 +20,8 @@ version = "0.3"
 features = [
     "AbortController",
     "AbortSignal",
+    "Blob",
+    "BlobPropertyBag",
     "CanvasRenderingContext2d",
     "Document",
     "DomException",
@@ -28,6 +30,7 @@ features = [
     "Event",
     "EventTarget",
     "Headers",
+    "HtmlAnchorElement",
     "HtmlCanvasElement",
     "HtmlElement",
     "HtmlImageElement",
@@ -50,6 +53,7 @@ features = [
     "RequestInit",
     "RequestMode",
     "Response",
+    "Url",
     "Window",
 ]
 

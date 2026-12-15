@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 
 use cue_core::{
-    Episode, EpisodeKey, Settings, Store, ThemePreference, Title, TitleId, TitleKind, TrackedTitle,
-    TrackingState, WatchChangeSet, WatchedEpisode, mark_episode, mark_movie, mark_season,
-    mark_show, mark_up_to, undo_watch_change, unmark_episode, unmark_movie,
+    Episode, EpisodeKey, Settings, Store, StoreResult, ThemePreference, Title, TitleId, TitleKind,
+    TrackedTitle, TrackingState, WatchChangeSet, WatchedEpisode, mark_episode, mark_movie,
+    mark_season, mark_show, mark_up_to, undo_watch_change, unmark_episode, unmark_movie,
 };
 use cue_tmdb::{map_movie_details, map_season_episodes, map_tv_details};
 
@@ -24,6 +25,10 @@ pub enum UndoAction {
         tracked: TrackedTitle,
         watched: Vec<WatchedEpisode>,
     },
+    RestoreStatus {
+        title_id: TitleId,
+        previous: Option<TrackedTitle>,
+    },
 }
 
 /// Active Undo banner displayed at the bottom of the screen.
@@ -33,12 +38,59 @@ pub struct UndoBanner {
     pub action: UndoAction,
 }
 
+fn tracking_status_label(state: TrackingState) -> &'static str {
+    match state {
+        TrackingState::Watching => "Watching",
+        TrackingState::Planned => "Planned",
+        TrackingState::Completed => "Done",
+        TrackingState::Paused => "Paused",
+        TrackingState::Dropped => "Dropped",
+    }
+}
+
+/// Persists a tracking status update and returns the previous record for Undo.
+pub async fn persist_status_change<S: Store>(
+    store: &S,
+    title_id: TitleId,
+    new_state: TrackingState,
+    now: DateTime<Utc>,
+) -> StoreResult<(Option<TrackedTitle>, TrackedTitle)> {
+    let previous = store.get_tracked_title(title_id).await?;
+    let mut updated = previous.clone().unwrap_or(TrackedTitle {
+        title_id,
+        state: new_state,
+        added_at: now,
+        rating: None,
+        note: None,
+    });
+    updated.state = new_state;
+    store.put_tracked_title(updated.clone()).await?;
+    Ok((previous, updated))
+}
+
+/// Reverts a tracked-title status change or library removal back to `previous`.
+pub async fn revert_tracked_record<S: Store>(
+    store: &S,
+    title_id: TitleId,
+    previous: Option<TrackedTitle>,
+) -> StoreResult<()> {
+    match previous {
+        Some(prev) => store.put_tracked_title(prev).await,
+        None => {
+            let _ = store.delete_tracked_title(title_id).await?;
+            Ok(())
+        }
+    }
+}
+
 /// Shared reactive state provided at the root of the Dioxus tree.
 #[derive(Clone, Copy)]
 pub struct AppState {
     pub store: Signal<AppStore>,
     pub initialized: Signal<bool>,
     pub storage_notice: Signal<Option<String>>,
+    pub is_offline: Signal<bool>,
+    pub last_error: Signal<Option<String>>,
     pub titles: Signal<BTreeMap<TitleId, Title>>,
     pub tracked: Signal<BTreeMap<TitleId, TrackedTitle>>,
     pub episodes: Signal<BTreeMap<TitleId, Vec<Episode>>>,
@@ -54,6 +106,8 @@ impl AppState {
         let store = use_signal(AppStore::memory);
         let initialized = use_signal(|| false);
         let storage_notice = use_signal(|| None);
+        let is_offline = use_signal(browser_is_offline);
+        let last_error = use_signal(|| None);
         let titles = use_signal(BTreeMap::new);
         let tracked = use_signal(BTreeMap::new);
         let episodes = use_signal(BTreeMap::new);
@@ -67,6 +121,8 @@ impl AppState {
             store,
             initialized,
             storage_notice,
+            is_offline,
+            last_error,
             titles,
             tracked,
             episodes,
@@ -81,6 +137,7 @@ impl AppState {
             if *state.initialized.peek() {
                 return;
             }
+            install_connectivity_listeners(state.is_offline);
             let mut st = state;
             spawn(async move {
                 st.open_and_hydrate().await;
@@ -101,18 +158,24 @@ impl AppState {
 
     pub async fn reload_from_store(&mut self) {
         let store = self.store.read().clone();
-        if let Ok(title_list) = store.list_titles().await {
-            let mut map = BTreeMap::new();
-            let mut ep_map = BTreeMap::new();
-            for title in title_list {
-                let id = title.id();
-                if let Ok(eps) = store.list_episodes(id).await {
-                    ep_map.insert(id, eps);
+        match store.list_titles().await {
+            Ok(title_list) => {
+                let mut map = BTreeMap::new();
+                let mut ep_map = BTreeMap::new();
+                for title in title_list {
+                    let id = title.id();
+                    if let Ok(eps) = store.list_episodes(id).await {
+                        ep_map.insert(id, eps);
+                    }
+                    map.insert(id, title);
                 }
-                map.insert(id, title);
+                self.titles.set(map);
+                self.episodes.set(ep_map);
             }
-            self.titles.set(map);
-            self.episodes.set(ep_map);
+            Err(err) => {
+                self.last_error
+                    .set(Some(format!("Couldn’t read saved titles ({err}).")));
+            }
         }
         if let Ok(tracked_list) = store.list_tracked_titles().await {
             let map = tracked_list
@@ -131,6 +194,10 @@ impl AppState {
 
     pub fn api_client(&self) -> ApiClient {
         self.api.read().clone()
+    }
+
+    pub fn clear_error(&mut self) {
+        self.last_error.set(None);
     }
 
     fn show_undo(&mut self, label: impl Into<String>, action: UndoAction) {
@@ -187,51 +254,85 @@ impl AppState {
             title.tint = Some(fallback_tint_for_id(id));
         }
 
+        let previous_tracked = self.tracked.peek().get(&id).cloned();
         let tracked_record = TrackedTitle {
             title_id: id,
             state: new_state,
-            added_at: self
-                .tracked
-                .peek()
-                .get(&id)
+            added_at: previous_tracked
+                .as_ref()
                 .map(|t| t.added_at)
                 .unwrap_or_else(now_utc),
-            rating: self.tracked.peek().get(&id).and_then(|t| t.rating),
-            note: self.tracked.peek().get(&id).and_then(|t| t.note.clone()),
+            rating: previous_tracked.as_ref().and_then(|t| t.rating),
+            note: previous_tracked.as_ref().and_then(|t| t.note.clone()),
         };
 
         self.titles.write().insert(id, title.clone());
         self.tracked.write().insert(id, tracked_record.clone());
 
+        if previous_tracked
+            .as_ref()
+            .is_none_or(|prev| prev.state != new_state)
+        {
+            self.show_undo(
+                format!("Added to {}.", tracking_status_label(new_state)),
+                UndoAction::RestoreStatus {
+                    title_id: id,
+                    previous: previous_tracked,
+                },
+            );
+        }
+
         let store = self.store.read().clone();
         let mut state_clone = *self;
         spawn(async move {
-            let _ = store.put_title(title.clone()).await;
-            let _ = store.put_tracked_title(tracked_record).await;
+            if let Err(err) = store.put_title(title.clone()).await {
+                state_clone
+                    .last_error
+                    .set(Some(format!("Couldn’t save title ({err}).")));
+                return;
+            }
+            if let Err(err) = store.put_tracked_title(tracked_record).await {
+                state_clone
+                    .last_error
+                    .set(Some(format!("Couldn’t save tracking status ({err}).")));
+                return;
+            }
             let _ = state_clone.refresh_title_from_api(id).await;
         });
     }
 
-    /// Updates tracking status for an already-known title.
+    /// Updates tracking status for an already-known title with 5-second Undo.
     pub fn set_tracking_state(&mut self, title_id: TitleId, new_state: TrackingState) {
-        let mut tracked_record = match self.tracked.peek().get(&title_id) {
-            Some(existing) => existing.clone(),
-            None => TrackedTitle {
-                title_id,
-                state: new_state,
-                added_at: now_utc(),
-                rating: None,
-                note: None,
-            },
-        };
+        let previous = self.tracked.peek().get(&title_id).cloned();
+        if previous.as_ref().is_some_and(|p| p.state == new_state) {
+            return;
+        }
+        let now = now_utc();
+        let mut tracked_record = previous.clone().unwrap_or(TrackedTitle {
+            title_id,
+            state: new_state,
+            added_at: now,
+            rating: None,
+            note: None,
+        });
         tracked_record.state = new_state;
         self.tracked
             .write()
             .insert(title_id, tracked_record.clone());
 
+        self.show_undo(
+            format!("Moved to {}.", tracking_status_label(new_state)),
+            UndoAction::RestoreStatus { title_id, previous },
+        );
+
         let store = self.store.read().clone();
+        let mut state = *self;
         spawn(async move {
-            let _ = store.put_tracked_title(tracked_record).await;
+            if let Err(err) = persist_status_change(&store, title_id, new_state, now).await {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t update status ({err}).")));
+            }
         });
     }
 
@@ -241,8 +342,13 @@ impl AppState {
             return;
         };
         let store = self.store.read().clone();
+        let mut state = *self;
         spawn(async move {
-            let _ = store.delete_tracked_title(title_id).await;
+            if let Err(err) = store.delete_tracked_title(title_id).await {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t remove title ({err}).")));
+            }
         });
         self.show_undo(
             "Removed from library.",
@@ -266,16 +372,22 @@ impl AppState {
             } else {
                 mark_episode(&store, key, now).await
             };
-            if let Ok(changes) = res
-                && !changes.is_empty()
-            {
-                state.apply_watch_change_to_signal(&changes);
-                let label = if already_watched {
-                    "Unmarked watched."
-                } else {
-                    "Marked watched."
-                };
-                state.show_undo(label, UndoAction::Watch(changes));
+            match res {
+                Ok(changes) if !changes.is_empty() => {
+                    state.apply_watch_change_to_signal(&changes);
+                    let label = if already_watched {
+                        "Unmarked watched."
+                    } else {
+                        "Marked watched."
+                    };
+                    state.show_undo(label, UndoAction::Watch(changes));
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    state
+                        .last_error
+                        .set(Some(format!("Couldn’t save watch change ({err}).")));
+                }
             }
         });
     }
@@ -293,16 +405,22 @@ impl AppState {
             } else {
                 mark_movie(&store, title_id, now).await
             };
-            if let Ok(changes) = res
-                && !changes.is_empty()
-            {
-                state.apply_watch_change_to_signal(&changes);
-                let label = if already_watched {
-                    "Unmarked watched."
-                } else {
-                    "Marked watched."
-                };
-                state.show_undo(label, UndoAction::Watch(changes));
+            match res {
+                Ok(changes) if !changes.is_empty() => {
+                    state.apply_watch_change_to_signal(&changes);
+                    let label = if already_watched {
+                        "Unmarked watched."
+                    } else {
+                        "Marked watched."
+                    };
+                    state.show_undo(label, UndoAction::Watch(changes));
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    state
+                        .last_error
+                        .set(Some(format!("Couldn’t save movie watch change ({err}).")));
+                }
             }
         });
     }
@@ -392,13 +510,45 @@ impl AppState {
                     }
                 }
                 UndoAction::RestoreTracked { tracked, watched } => {
-                    let _ = store.put_tracked_title(tracked.clone()).await;
-                    state.tracked.write().insert(tracked.title_id, tracked);
-                    for w in watched {
-                        let _ = store.put_watched_episode(w.clone()).await;
-                        state.watched.write().push(w);
+                    if revert_tracked_record(&store, tracked.title_id, Some(tracked.clone()))
+                        .await
+                        .is_ok()
+                    {
+                        state.tracked.write().insert(tracked.title_id, tracked);
+                        for w in watched {
+                            let _ = store.put_watched_episode(w.clone()).await;
+                            state.watched.write().push(w);
+                        }
                     }
                 }
+                UndoAction::RestoreStatus { title_id, previous } => {
+                    if revert_tracked_record(&store, title_id, previous.clone())
+                        .await
+                        .is_ok()
+                    {
+                        match previous {
+                            Some(prev) => {
+                                state.tracked.write().insert(title_id, prev);
+                            }
+                            None => {
+                                state.tracked.write().remove(&title_id);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn persist_settings(&mut self, next: Settings) {
+        self.settings.set(next.clone());
+        let store = self.store.read().clone();
+        let mut state = *self;
+        spawn(async move {
+            if let Err(err) = store.put_settings(next).await {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t save settings ({err}).")));
             }
         });
     }
@@ -407,11 +557,48 @@ impl AppState {
     pub fn set_theme(&mut self, theme: ThemePreference) {
         let mut next = self.settings.peek().clone();
         next.theme = theme;
-        self.settings.set(next.clone());
+        self.persist_settings(next);
+    }
+
+    /// Persists and applies the user's region code (e.g. `"US"`, `"GB"`).
+    pub fn set_region(&mut self, region: String) {
+        let mut next = self.settings.peek().clone();
+        next.region = region;
+        self.persist_settings(next);
+    }
+
+    /// Persists and applies quiet mode (hides optional prompts and hints).
+    pub fn set_quiet_mode(&mut self, quiet_mode: bool) {
+        let mut next = self.settings.peek().clone();
+        next.quiet_mode = quiet_mode;
+        self.persist_settings(next);
+    }
+
+    /// Deletes all tracked data, cached titles/episodes, watch history, and settings on this device.
+    pub async fn delete_all_data(&mut self) -> Result<(), String> {
+        self.dismiss_undo();
         let store = self.store.read().clone();
-        spawn(async move {
-            let _ = store.put_settings(next).await;
-        });
+        store
+            .clear_all()
+            .await
+            .map_err(|err| format!("Couldn’t delete local data ({err})."))?;
+        self.titles.set(BTreeMap::new());
+        self.tracked.set(BTreeMap::new());
+        self.episodes.set(BTreeMap::new());
+        self.watched.set(Vec::new());
+        self.settings.set(Settings::default());
+        Ok(())
+    }
+
+    /// Seeds 500 demo titles into the local store in debug builds only.
+    #[cfg(debug_assertions)]
+    pub async fn seed_demo_500(&mut self) -> Result<usize, String> {
+        let store = self.store.read().clone();
+        let count = crate::demo::seed_demo_data(&store, 500, local_today(), now_utc())
+            .await
+            .map_err(|err| format!("Couldn’t seed demo titles ({err})."))?;
+        self.reload_from_store().await;
+        Ok(count)
     }
 
     /// Refreshes title details + seasons from `cue-api` and computes poster tint if missing.
@@ -420,61 +607,117 @@ impl AppState {
         let store = self.store.read().clone();
         let existing_tint = self.titles.peek().get(&id).and_then(|t| t.tint.clone());
 
-        match id.kind {
-            TitleKind::Tv => {
-                let details = api.get_tv_details(id.tmdb_id).await?;
-                let mut title = map_tv_details(&details)
-                    .map_err(|err| ApiClientError::Decode(err.to_string()))?;
-                title.tint = existing_tint;
-                if title.tint.is_none() {
-                    title.tint = Some(resolve_tint(&title).await);
-                }
+        let result: Result<(), ApiClientError> = async {
+            match id.kind {
+                TitleKind::Tv => {
+                    let details = api.get_tv_details(id.tmdb_id).await?;
+                    let mut title = map_tv_details(&details)
+                        .map_err(|err| ApiClientError::Decode(err.to_string()))?;
+                    title.tint = existing_tint;
+                    if title.tint.is_none() {
+                        title.tint = Some(resolve_tint(&title).await);
+                    }
 
-                let mut season_numbers: Vec<u32> = details
-                    .seasons
-                    .iter()
-                    .filter_map(|s| s.season_number)
-                    .filter(|&n| n >= 0)
-                    .filter_map(|n| u32::try_from(n).ok())
-                    .collect();
-                if season_numbers.is_empty()
-                    && let Some(count) = details.number_of_seasons
-                {
-                    season_numbers = (1..=count).collect();
-                }
-
-                let mut all_episodes = Vec::new();
-                for season_num in season_numbers {
-                    if let Ok(season_details) = api.get_season(id.tmdb_id, season_num).await
-                        && let Ok(eps) = map_season_episodes(&season_details, id.tmdb_id)
+                    let mut season_numbers: Vec<u32> = details
+                        .seasons
+                        .iter()
+                        .filter_map(|s| s.season_number)
+                        .filter(|&n| n >= 0)
+                        .filter_map(|n| u32::try_from(n).ok())
+                        .collect();
+                    if season_numbers.is_empty()
+                        && let Some(count) = details.number_of_seasons
                     {
-                        all_episodes.extend(eps);
+                        season_numbers = (1..=count).collect();
+                    }
+
+                    let mut all_episodes = Vec::new();
+                    for season_num in season_numbers {
+                        if let Ok(season_details) = api.get_season(id.tmdb_id, season_num).await
+                            && let Ok(eps) = map_season_episodes(&season_details, id.tmdb_id)
+                        {
+                            all_episodes.extend(eps);
+                        }
+                    }
+
+                    let _ = store.put_title(title.clone()).await;
+                    self.titles.write().insert(id, title);
+
+                    if !all_episodes.is_empty() {
+                        let _ = store.put_episodes(all_episodes.clone()).await;
+                        let mut merged = all_episodes;
+                        merged.sort_by_key(Episode::key);
+                        self.episodes.write().insert(id, merged);
                     }
                 }
-
-                let _ = store.put_title(title.clone()).await;
-                self.titles.write().insert(id, title);
-
-                if !all_episodes.is_empty() {
-                    let _ = store.put_episodes(all_episodes.clone()).await;
-                    let mut merged = all_episodes;
-                    merged.sort_by_key(Episode::key);
-                    self.episodes.write().insert(id, merged);
+                TitleKind::Movie => {
+                    let details = api.get_movie_details(id.tmdb_id).await?;
+                    let mut title = map_movie_details(&details)
+                        .map_err(|err| ApiClientError::Decode(err.to_string()))?;
+                    title.tint = existing_tint;
+                    if title.tint.is_none() {
+                        title.tint = Some(resolve_tint(&title).await);
+                    }
+                    let _ = store.put_title(title.clone()).await;
+                    self.titles.write().insert(id, title);
                 }
             }
-            TitleKind::Movie => {
-                let details = api.get_movie_details(id.tmdb_id).await?;
-                let mut title = map_movie_details(&details)
-                    .map_err(|err| ApiClientError::Decode(err.to_string()))?;
-                title.tint = existing_tint;
-                if title.tint.is_none() {
-                    title.tint = Some(resolve_tint(&title).await);
-                }
-                let _ = store.put_title(title.clone()).await;
-                self.titles.write().insert(id, title);
-            }
+            Ok(())
         }
-        Ok(())
+        .await;
+
+        if matches!(result, Err(ApiClientError::Offline)) {
+            self.is_offline.set(true);
+        }
+        result
+    }
+}
+
+fn browser_is_offline() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .map(|w| !w.navigator().on_line())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
+fn install_connectivity_listeners(mut is_offline: Signal<bool>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast;
+        use wasm_bindgen::closure::Closure;
+
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        is_offline.set(!window.navigator().on_line());
+
+        let mut offline_sig = is_offline;
+        let on_offline = Closure::wrap(Box::new(move || {
+            offline_sig.set(true);
+        }) as Box<dyn FnMut()>);
+
+        let mut online_sig = is_offline;
+        let on_online = Closure::wrap(Box::new(move || {
+            online_sig.set(false);
+        }) as Box<dyn FnMut()>);
+
+        let _ =
+            window.add_event_listener_with_callback("offline", on_offline.as_ref().unchecked_ref());
+        let _ =
+            window.add_event_listener_with_callback("online", on_online.as_ref().unchecked_ref());
+        on_offline.forget();
+        on_online.forget();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = &mut is_offline;
     }
 }
 
@@ -502,4 +745,60 @@ async fn sleep_ms_browser(ms: i32) {
         }
     });
     let _ = JsFuture::from(promise).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_executor::block_on;
+
+    use super::*;
+    use crate::storage::codec::{KeyedStore, SimKvDb};
+
+    #[test]
+    fn status_change_and_removal_are_both_reversible() {
+        block_on(async {
+            let store = KeyedStore::new(SimKvDb::new());
+            let id = TitleId::tv(95396);
+            let now = DateTime::from_timestamp(1_765_800_000, 0).expect("valid ts");
+
+            let (prev_initial, added) =
+                persist_status_change(&store, id, TrackingState::Watching, now)
+                    .await
+                    .expect("add watching");
+            assert_eq!(prev_initial, None);
+            assert_eq!(added.state, TrackingState::Watching);
+
+            let (prev_watching, paused) =
+                persist_status_change(&store, id, TrackingState::Paused, now)
+                    .await
+                    .expect("change to paused");
+            assert_eq!(
+                prev_watching.as_ref().map(|t| t.state),
+                Some(TrackingState::Watching)
+            );
+            assert_eq!(paused.state, TrackingState::Paused);
+
+            // Undo status change -> restores Watching.
+            revert_tracked_record(&store, id, prev_watching)
+                .await
+                .expect("revert to watching");
+            assert_eq!(
+                store.get_tracked_title(id).await.unwrap().map(|t| t.state),
+                Some(TrackingState::Watching)
+            );
+
+            // Remove from library and undo -> restores Watching.
+            let before_remove = store.get_tracked_title(id).await.unwrap();
+            assert!(store.delete_tracked_title(id).await.unwrap());
+            assert_eq!(store.get_tracked_title(id).await.unwrap(), None);
+
+            revert_tracked_record(&store, id, before_remove)
+                .await
+                .expect("undo removal");
+            assert_eq!(
+                store.get_tracked_title(id).await.unwrap().map(|t| t.state),
+                Some(TrackingState::Watching)
+            );
+        });
+    }
 }

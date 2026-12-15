@@ -7,6 +7,7 @@ use cue_tmdb::{TmdbMediaSummary, map_movie_summary, map_tv_summary};
 
 use crate::app::Route;
 use crate::components::poster::Poster;
+use crate::components::status_banner::{COPY_OFFLINE, ErrorBanner, OfflineBanner};
 use crate::state::AppState;
 
 #[cfg(target_arch = "wasm32")]
@@ -87,6 +88,10 @@ pub fn SearchScreen() -> Element {
             phase.set(SearchPhase::Idle);
             return;
         }
+        if *state.is_offline.peek() {
+            phase.set(SearchPhase::Error(COPY_OFFLINE.to_string()));
+            return;
+        }
 
         phase.set(SearchPhase::Loading);
         let api = state.api_client();
@@ -128,6 +133,8 @@ pub fn SearchScreen() -> Element {
             Link { to: Route::UpNext {}, class: "cue-text-link", "Done" }
         }
 
+        OfflineBanner {}
+
         div { style: "margin-bottom: 16px;",
             input {
                 r#type: "search",
@@ -154,16 +161,9 @@ pub fn SearchScreen() -> Element {
                 div { class: "cue-notice", role: "status", "Searching…" }
             },
             SearchPhase::Error(msg) => rsx! {
-                div { class: "cue-notice", role: "alert",
-                    p { "{msg}" }
-                    div { style: "margin-top: 10px;",
-                        button {
-                            r#type: "button",
-                            class: "cue-btn",
-                            onclick: move |_| trigger_search(query.read().clone()),
-                            "Try again"
-                        }
-                    }
+                ErrorBanner {
+                    message: msg.clone(),
+                    on_retry: move |_| trigger_search(query.read().clone()),
                 }
             },
             SearchPhase::Loaded(items) if items.is_empty() => rsx! {

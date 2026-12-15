@@ -12,6 +12,7 @@ use cue_core::{
 use crate::app::Route;
 use crate::clock::local_today;
 use crate::components::poster::Poster;
+use crate::components::status_banner::{COPY_EMPTY_UP_NEXT, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
 use crate::state::AppState;
 
@@ -42,8 +43,9 @@ fn title_route_parts(id: TitleId) -> (String, u64) {
 
 #[component]
 pub fn UpNextScreen() -> Element {
-    let state = use_context::<AppState>();
+    let mut state = use_context::<AppState>();
     let today = local_today();
+    let global_error = state.last_error.read().clone();
 
     let titles_map = state.titles.read();
     let tracked_map = state.tracked.read();
@@ -149,9 +151,18 @@ pub fn UpNextScreen() -> Element {
             Link { to: Route::Search {}, class: "cue-text-link", "Search" }
         }
 
+        OfflineBanner {}
+
+        if let Some(err) = global_error {
+            ErrorBanner {
+                message: err,
+                on_dismiss: move |_| state.clear_error(),
+            }
+        }
+
         if !has_any {
             div { class: "cue-empty",
-                p { "Nothing queued. Add a show to see what’s next." }
+                p { "{COPY_EMPTY_UP_NEXT}" }
                 div { style: "margin-top: 14px;",
                     Link { to: Route::Search {}, class: "cue-btn cue-btn-accent", "Search titles" }
                 }

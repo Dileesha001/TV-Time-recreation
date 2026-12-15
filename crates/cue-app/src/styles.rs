@@ -579,6 +579,96 @@ p {{
     margin: 12px 0;
 }}
 
+.cue-notice-error {{
+    border-color: var(--accent);
+    color: var(--text);
+}}
+
+.cue-notice-row {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}}
+
+.cue-card-box {{
+    padding: 14px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+}}
+
+.cue-setting-row {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hairline-soft);
+}}
+
+.cue-switch {{
+    min-width: 64px;
+    min-height: 44px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: var(--fs-14);
+    font-weight: 700;
+    cursor: pointer;
+}}
+
+.cue-switch.is-on {{
+    background: var(--seen);
+    border-color: var(--seen);
+    color: var(--seen-ink);
+}}
+
+.cue-file-label {{
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+}}
+
+.cue-sr-only {{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+}}
+
+.cue-preview-list {{
+    margin: 0;
+    padding-left: 18px;
+    font-size: var(--fs-14);
+    color: var(--text-muted);
+}}
+
+.cue-btn-danger {{
+    border-color: #E06C75;
+    color: #E06C75;
+}}
+
+.cue-danger-box {{
+    border-color: #E06C75;
+}}
+
+.cue-about-brand {{
+    font-size: var(--fs-26);
+    margin-bottom: 6px;
+}}
+
+.cue-tmdb-logo {{
+    display: block;
+    width: 96px;
+    max-width: 100%;
+    height: auto;
+}}
+
 .cue-empty {{
     padding: 28px 4px;
     color: var(--text-muted);

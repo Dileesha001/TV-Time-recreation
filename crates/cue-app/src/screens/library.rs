@@ -7,6 +7,7 @@ use cue_core::{TitleKind, TrackingState};
 use crate::app::Route;
 use crate::clock::local_today;
 use crate::components::poster::Poster;
+use crate::components::status_banner::{ErrorBanner, OfflineBanner};
 use crate::library_logic::{
     LibraryQuery, LibrarySort, build_library_rows, compute_status_counts, compute_virtual_window,
 };
@@ -26,11 +27,12 @@ const STATUS_TABS: [(TrackingState, &str); 5] = [
 
 #[component]
 pub fn LibraryScreen() -> Element {
-    let state = use_context::<AppState>();
+    let mut state = use_context::<AppState>();
     let mut active_status = use_signal(|| TrackingState::Watching);
     let mut sort_mode = use_signal(|| LibrarySort::LastWatched);
     let mut filter_query = use_signal(String::new);
     let mut scroll_top = use_signal(|| 0.0_f64);
+    let global_error = state.last_error.read().clone();
 
     let titles_map = state.titles.read();
     let tracked_vec: Vec<_> = state.tracked.read().values().cloned().collect();
@@ -68,6 +70,15 @@ pub fn LibraryScreen() -> Element {
         header { class: "cue-top-bar",
             h1 { class: "cue-page-title", "Library" }
             Link { to: Route::Search {}, class: "cue-text-link", "Search" }
+        }
+
+        OfflineBanner {}
+
+        if let Some(err) = global_error {
+            ErrorBanner {
+                message: err,
+                on_dismiss: move |_| state.clear_error(),
+            }
         }
 
         div { class: "cue-filter-tabs", role: "tablist", aria_label: "Library status",

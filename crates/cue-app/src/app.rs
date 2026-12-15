@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use cue_core::ThemePreference;
 
 use crate::components::shell::AppShell;
+use crate::screens::about::AboutScreen as About;
 use crate::screens::discover::DiscoverScreen as Discover;
 use crate::screens::library::LibraryScreen as Library;
 use crate::screens::search::SearchScreen as Search;
@@ -14,7 +15,7 @@ use crate::screens::you::YouScreen as You;
 use crate::state::AppState;
 use crate::styles::build_stylesheet;
 
-/// Client-side routes for the 4 tabs plus Search and Title detail pages.
+/// Client-side routes for the 4 tabs plus Search, Title detail, and About/Credits pages.
 #[derive(Routable, Clone, PartialEq)]
 pub enum Route {
     #[layout(AppShell)]
@@ -30,6 +31,8 @@ pub enum Route {
     Search {},
     #[route("/title/:kind/:id")]
     TitleDetail { kind: String, id: u64 },
+    #[route("/about")]
+    About {},
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },

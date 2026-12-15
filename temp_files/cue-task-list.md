@@ -187,22 +187,22 @@ Goal: you can track a real season end to end, offline, and export it.
 - [x] **2.10 Library screen** `[AI]` L
   - Status tabs, sort (last watched, name, progress), search within library, virtualised list.
   - Done when: scrolling 500 titles stays smooth.
-- [ ] **2.11 Status changes and removal** `[AI]` S
+- [x] **2.11 Status changes and removal** `[AI]` S
   - Change status; remove from library with Undo.
   - Done when: both are reversible.
-- [ ] **2.12 Export and import UI** `[AI]` M
+- [x] **2.12 Export and import UI** `[AI]` M
   - In You tab: download JSON and CSV; import JSON with a preview showing what will be added or skipped.
   - Done when: export, wipe, import restores everything.
-- [ ] **2.13 Settings** `[AI]` S
+- [x] **2.13 Settings** `[AI]` S
   - Theme (system/dark/light), region, quiet mode (hides all optional prompts), delete all data (with one confirmation).
   - Done when: settings persist and apply instantly.
-- [ ] **2.14 Empty, error and offline states** `[AI]` S
+- [x] **2.14 Empty, error and offline states** `[AI]` S
   - Use the copy from the blueprint's "Writing in the interface" table; every error says what happened and what to do.
   - Done when: each screen has all three states.
-- [ ] **2.15 TMDB attribution** `[AI]` S
+- [x] **2.15 TMDB attribution** `[AI]` S
   - About/Credits screen with the approved TMDB logo and the required "uses the TMDB API but is not endorsed or certified by TMDB" statement.
   - Done when: it matches TMDB's current attribution rules (check task 0.3 notes).
-- [ ] **2.16 Demo data generator** `[AI]` S
+- [x] **2.16 Demo data generator** `[AI]` S
   - Dev-only seed of 500 titles for performance testing.
   - Done when: it is excluded from release builds.
 - [ ] **2.17 Real-world test** `[YOU]` M

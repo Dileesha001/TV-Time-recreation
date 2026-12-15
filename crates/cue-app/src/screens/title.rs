@@ -9,6 +9,7 @@ use cue_core::{Episode, TitleId, TitleKind, TitleStatus, TrackingState, calculat
 use crate::app::Route;
 use crate::clock::local_today;
 use crate::components::poster::Poster;
+use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
 use crate::state::AppState;
 use crate::tint::fallback_tint_for_id;
@@ -169,6 +170,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
 
     let title_for_add = title.clone();
     let err_banner = refresh_error.read().clone();
+    let quiet_mode = state.settings.read().quiet_mode;
 
     rsx! {
         section {
@@ -233,9 +235,12 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
             }
         }
 
-        if let Some(msg) = err_banner {
-            div { class: "cue-notice", role: "status",
-                "{msg}"
+        OfflineBanner {}
+
+        if let Some(_msg) = err_banner {
+            ErrorBanner {
+                message: COPY_LOAD_ERROR.to_string(),
+                on_retry: move |_| fetched_for.set(None),
             }
         }
 
@@ -348,8 +353,10 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                         }
                     }
                 }
-                p { class: "cue-page-sub", style: "margin-top: 12px;",
-                    "Hold a tick (or choose Up to here) to mark everything up to an episode."
+                if !quiet_mode {
+                    p { class: "cue-page-sub", style: "margin-top: 12px;",
+                        "Hold a tick (or choose Up to here) to mark everything up to an episode."
+                    }
                 }
             }
         }
