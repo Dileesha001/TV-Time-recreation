@@ -1,5 +1,7 @@
 //! Core domain types for Cue.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +61,96 @@ impl TitleStatus {
     }
 }
 
+/// Watch provider (streaming, rent, or buy service) cached on a [`Title`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchProvider {
+    pub name: String,
+    #[serde(default)]
+    pub logo_path: Option<String>,
+}
+
+/// Regional watch options (stream, rent, buy) sourced from TMDB/JustWatch.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RegionWatchProviders {
+    #[serde(default)]
+    pub link: Option<String>,
+    #[serde(default)]
+    pub stream: Vec<WatchProvider>,
+    #[serde(default)]
+    pub rent: Vec<WatchProvider>,
+    #[serde(default)]
+    pub buy: Vec<WatchProvider>,
+}
+
+impl RegionWatchProviders {
+    /// Returns `true` when there are no streaming, rental, or purchase providers in this region.
+    pub fn is_empty(&self) -> bool {
+        self.stream.is_empty() && self.rent.is_empty() && self.buy.is_empty()
+    }
+}
+
+/// Main actor / cast credit attached to a [`Title`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CastMember {
+    pub name: String,
+    #[serde(default)]
+    pub character: Option<String>,
+    #[serde(default)]
+    pub profile_path: Option<String>,
+}
+
+/// Broadcasting network or production company credit attached to a [`Title`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompanyCredit {
+    pub name: String,
+    #[serde(default)]
+    pub logo_path: Option<String>,
+}
+
+/// Rich catalog metadata cached on [`Title`] for the Title Detail page.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TitleDetails {
+    #[serde(default)]
+    pub overview: Option<String>,
+    #[serde(default)]
+    pub imdb_id: Option<String>,
+    #[serde(default)]
+    pub imdb_rating_tenths: Option<u8>,
+    #[serde(default)]
+    pub imdb_vote_count: Option<u32>,
+    #[serde(default)]
+    pub tmdb_rating_tenths: Option<u8>,
+    #[serde(default)]
+    pub tmdb_vote_count: Option<u32>,
+    #[serde(default)]
+    pub directors: Vec<String>,
+    #[serde(default)]
+    pub creators: Vec<String>,
+    #[serde(default)]
+    pub networks: Vec<CompanyCredit>,
+    #[serde(default)]
+    pub cast: Vec<CastMember>,
+    #[serde(default)]
+    pub watch_providers: BTreeMap<String, RegionWatchProviders>,
+}
+
+impl TitleDetails {
+    /// Returns `true` when all optional metadata fields on [`TitleDetails`] are empty.
+    pub fn is_empty(&self) -> bool {
+        self.overview.is_none()
+            && self.imdb_id.is_none()
+            && self.imdb_rating_tenths.is_none()
+            && self.imdb_vote_count.is_none()
+            && self.tmdb_rating_tenths.is_none()
+            && self.tmdb_vote_count.is_none()
+            && self.directors.is_empty()
+            && self.creators.is_empty()
+            && self.networks.is_empty()
+            && self.cast.is_empty()
+            && self.watch_providers.is_empty()
+    }
+}
+
 /// Cached catalog metadata for a TV series or movie.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Title {
@@ -73,6 +165,8 @@ pub struct Title {
     pub first_air_date: Option<NaiveDate>,
     #[serde(default)]
     pub tint: Option<String>,
+    #[serde(default, skip_serializing_if = "TitleDetails::is_empty")]
+    pub details: TitleDetails,
 }
 
 impl Title {
@@ -372,6 +466,7 @@ mod tests {
             status: TitleStatus::ReturningSeries,
             first_air_date: NaiveDate::from_ymd_opt(2022, 2, 18),
             tint: Some("#1D3A57".to_string()),
+            details: TitleDetails::default(),
         };
         let tv_json = serde_json::to_string(&tv).expect("serialize tv title");
         let tv_back: Title = serde_json::from_str(&tv_json).expect("deserialize tv title");
@@ -390,9 +485,67 @@ mod tests {
                 status: TitleStatus::Unknown,
                 first_air_date: None,
                 tint: None,
+                details: TitleDetails::default(),
             }
         );
         assert_eq!(movie.id(), TitleId::movie(5072));
+    }
+
+    #[test]
+    fn title_details_round_trip_and_legacy_deserialization() {
+        let mut providers = BTreeMap::new();
+        providers.insert(
+            "US".to_string(),
+            RegionWatchProviders {
+                link: Some("https://www.themoviedb.org/tv/95396/watch".to_string()),
+                stream: vec![WatchProvider {
+                    name: "Apple TV+".to_string(),
+                    logo_path: Some("/apple.png".to_string()),
+                }],
+                rent: Vec::new(),
+                buy: Vec::new(),
+            },
+        );
+        let rich = Title {
+            tmdb_id: 95396,
+            kind: TitleKind::Tv,
+            name: "Severance".to_string(),
+            poster_path: Some("/p1.jpg".to_string()),
+            status: TitleStatus::ReturningSeries,
+            first_air_date: NaiveDate::from_ymd_opt(2022, 2, 18),
+            tint: Some("#1D3A57".to_string()),
+            details: TitleDetails {
+                overview: Some(
+                    "Mark leads a team whose memories have been surgically divided.".to_string(),
+                ),
+                imdb_id: Some("tt11280740".to_string()),
+                imdb_rating_tenths: Some(87),
+                imdb_vote_count: Some(320_000),
+                tmdb_rating_tenths: Some(84),
+                tmdb_vote_count: Some(1400),
+                directors: vec!["Ben Stiller".to_string()],
+                creators: vec!["Dan Erickson".to_string()],
+                networks: vec![CompanyCredit {
+                    name: "Apple TV+".to_string(),
+                    logo_path: Some("/atv.png".to_string()),
+                }],
+                cast: vec![CastMember {
+                    name: "Adam Scott".to_string(),
+                    character: Some("Mark Scout".to_string()),
+                    profile_path: Some("/adam.jpg".to_string()),
+                }],
+                watch_providers: providers,
+            },
+        };
+        assert!(!rich.details.is_empty());
+        let json = serde_json::to_string(&rich).expect("serialize rich title");
+        let back: Title = serde_json::from_str(&json).expect("deserialize rich title");
+        assert_eq!(back, rich);
+
+        let legacy_json =
+            r#"{"tmdb_id":95396,"kind":"tv","name":"Severance","status":"returning_series"}"#;
+        let legacy: Title = serde_json::from_str(legacy_json).expect("deserialize legacy title");
+        assert!(legacy.details.is_empty());
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! Trims raw TMDB v3 JSON payloads down to the `cue-tmdb` contract types.
 
 use cue_tmdb::{
-    TmdbMediaSummary, TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails,
-    TmdbTrendingResponse, TmdbTvDetails,
+    TmdbCompany, TmdbCredits, TmdbMediaSummary, TmdbMovieDetails, TmdbSearchMultiResponse,
+    TmdbSeasonDetails, TmdbTrendingResponse, TmdbTvDetails, TmdbWatchProvider,
+    TmdbWatchProvidersResponse,
 };
 
 use crate::error::ApiError;
@@ -58,17 +59,123 @@ pub fn trim_trending_response(raw_json: &str) -> Result<String, ApiError> {
     serde_json::to_string(&parsed).map_err(|_| ApiError::internal())
 }
 
+fn trim_companies(companies: &mut Vec<TmdbCompany>) {
+    companies.retain(|c| c.name.as_deref().is_some_and(|n| !n.trim().is_empty()));
+    companies.truncate(6);
+}
+
+fn trim_credits(credits: &mut Option<TmdbCredits>) {
+    if let Some(c) = credits.as_mut() {
+        c.cast.sort_by_key(|m| m.order.unwrap_or(i32::MAX));
+        c.cast
+            .retain(|m| m.name.as_deref().is_some_and(|n| !n.trim().is_empty()));
+        c.cast.truncate(10);
+
+        c.crew.retain(|m| {
+            m.job.as_deref().map(str::trim) == Some("Director")
+                && m.name.as_deref().is_some_and(|n| !n.trim().is_empty())
+        });
+        c.crew.truncate(5);
+    }
+}
+
+fn trim_provider_vec(items: &mut Vec<TmdbWatchProvider>, cap: usize) {
+    items.sort_by_key(|p| p.display_priority.unwrap_or(i32::MAX));
+    items.retain(|p| {
+        p.provider_name
+            .as_deref()
+            .is_some_and(|n| !n.trim().is_empty())
+    });
+    items.truncate(cap);
+}
+
+fn trim_watch_providers(wp: &mut Option<TmdbWatchProvidersResponse>) {
+    if let Some(resp) = wp.as_mut() {
+        resp.results.retain(|region, entry| {
+            if region.trim().is_empty() {
+                return false;
+            }
+            trim_provider_vec(&mut entry.flatrate, 6);
+            trim_provider_vec(&mut entry.rent, 4);
+            trim_provider_vec(&mut entry.buy, 4);
+            !(entry.flatrate.is_empty() && entry.rent.is_empty() && entry.buy.is_empty())
+        });
+    }
+}
+
+fn is_valid_imdb_id(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.starts_with("tt")
+        && trimmed.len() >= 4
+        && trimmed[2..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Extracts a validated IMDb ID (`tt...`) from a trimmed TV or movie payload.
+pub fn extract_imdb_id(trimmed_json: &str, kind: TitleKindParam) -> Option<String> {
+    let candidate = match kind {
+        TitleKindParam::Tv => {
+            let parsed: TmdbTvDetails = serde_json::from_str(trimmed_json).ok()?;
+            parsed.external_ids.and_then(|e| e.imdb_id)
+        }
+        TitleKindParam::Movie => {
+            let parsed: TmdbMovieDetails = serde_json::from_str(trimmed_json).ok()?;
+            parsed
+                .imdb_id
+                .or_else(|| parsed.external_ids.and_then(|e| e.imdb_id))
+        }
+    }?;
+    let trimmed = candidate.trim();
+    is_valid_imdb_id(trimmed).then(|| trimmed.to_string())
+}
+
+/// Attaches an optional OMDb IMDb rating and vote count to a trimmed title payload.
+pub fn attach_omdb_rating(
+    trimmed_json: &str,
+    kind: TitleKindParam,
+    imdb_rating: f64,
+    imdb_votes: Option<u32>,
+) -> Option<String> {
+    if !imdb_rating.is_finite() || imdb_rating <= 0.0 || imdb_rating > 10.0 {
+        return None;
+    }
+    match kind {
+        TitleKindParam::Tv => {
+            let mut parsed: TmdbTvDetails = serde_json::from_str(trimmed_json).ok()?;
+            parsed.imdb_rating = Some(imdb_rating);
+            parsed.imdb_votes = imdb_votes.filter(|&v| v > 0);
+            serde_json::to_string(&parsed).ok()
+        }
+        TitleKindParam::Movie => {
+            let mut parsed: TmdbMovieDetails = serde_json::from_str(trimmed_json).ok()?;
+            parsed.imdb_rating = Some(imdb_rating);
+            parsed.imdb_votes = imdb_votes.filter(|&v| v > 0);
+            serde_json::to_string(&parsed).ok()
+        }
+    }
+}
+
 /// Trims a TMDB `/3/tv/{id}` response via `cue_tmdb::TmdbTvDetails`.
 pub fn trim_tv_details(raw_json: &str) -> Result<String, ApiError> {
-    let parsed: TmdbTvDetails =
+    let mut parsed: TmdbTvDetails =
         serde_json::from_str(raw_json).map_err(|_| ApiError::upstream_invalid_json())?;
+    parsed
+        .created_by
+        .retain(|c| c.name.as_deref().is_some_and(|n| !n.trim().is_empty()));
+    parsed.created_by.truncate(5);
+    trim_companies(&mut parsed.networks);
+    trim_companies(&mut parsed.production_companies);
+    trim_credits(&mut parsed.credits);
+    trim_watch_providers(&mut parsed.watch_providers);
     serde_json::to_string(&parsed).map_err(|_| ApiError::internal())
 }
 
 /// Trims a TMDB `/3/movie/{id}` response via `cue_tmdb::TmdbMovieDetails`.
 pub fn trim_movie_details(raw_json: &str) -> Result<String, ApiError> {
-    let parsed: TmdbMovieDetails =
+    let mut parsed: TmdbMovieDetails =
         serde_json::from_str(raw_json).map_err(|_| ApiError::upstream_invalid_json())?;
+    trim_companies(&mut parsed.production_companies);
+    trim_credits(&mut parsed.credits);
+    trim_watch_providers(&mut parsed.watch_providers);
     serde_json::to_string(&parsed).map_err(|_| ApiError::internal())
 }
 
@@ -206,5 +313,59 @@ mod tests {
         assert!(ep.crew.iter().all(|m| m.job.as_deref() != Some("Gaffer")));
         assert_eq!(ep.guest_stars.len(), 10);
         assert_eq!(ep.guest_stars[0].name.as_deref(), Some("Guest 0"));
+    }
+
+    #[test]
+    fn trims_title_details_and_attaches_omdb_rating() {
+        let mut cast = Vec::new();
+        for i in (0..14).rev() {
+            cast.push(serde_json::json!({ "name": format!("Actor {i}"), "order": i }));
+        }
+        let raw = serde_json::json!({
+            "id": 95396,
+            "name": "Severance",
+            "overview": "Office workers have surgically separated memories.",
+            "external_ids": { "imdb_id": "tt11280740" },
+            "credits": {
+                "cast": cast,
+                "crew": [
+                    { "name": "Ben Stiller", "job": "Director" },
+                    { "name": "Crew Grip", "job": "Grip" }
+                ]
+            },
+            "watch/providers": {
+                "results": {
+                    "US": {
+                        "flatrate": [{ "provider_name": "Apple TV+", "display_priority": 1 }]
+                    },
+                    "XX": {
+                        "flatrate": []
+                    }
+                }
+            }
+        })
+        .to_string();
+
+        let trimmed = trim_tv_details(&raw).expect("trim tv");
+        assert_eq!(
+            extract_imdb_id(&trimmed, TitleKindParam::Tv).as_deref(),
+            Some("tt11280740")
+        );
+        let parsed: TmdbTvDetails = serde_json::from_str(&trimmed).expect("parse trimmed tv");
+        let credits = parsed.credits.as_ref().unwrap();
+        assert_eq!(credits.cast.len(), 10);
+        assert_eq!(credits.cast[0].name.as_deref(), Some("Actor 0"));
+        assert_eq!(credits.crew.len(), 1);
+        assert_eq!(credits.crew[0].name.as_deref(), Some("Ben Stiller"));
+        let wp = parsed.watch_providers.as_ref().unwrap();
+        assert!(wp.results.contains_key("US"));
+        assert!(!wp.results.contains_key("XX"));
+
+        let enriched = attach_omdb_rating(&trimmed, TitleKindParam::Tv, 8.7, Some(320_000))
+            .expect("attach omdb");
+        let parsed_enriched: TmdbTvDetails =
+            serde_json::from_str(&enriched).expect("parse enriched tv");
+        assert_eq!(parsed_enriched.imdb_rating, Some(8.7));
+        assert_eq!(parsed_enriched.imdb_votes, Some(320_000));
     }
 }

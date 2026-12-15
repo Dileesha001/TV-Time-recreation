@@ -136,7 +136,10 @@ pub fn tmdb_url(base_url: &str, route: &ApiRoute) -> Result<Url, ApiError> {
         .map_err(|_| ApiError::internal()),
         ApiRoute::Title { kind, id } => Url::parse_with_params(
             &format!("{base}/{}/{id}", kind.as_str()),
-            &[("language", "en-US")],
+            &[
+                ("language", "en-US"),
+                ("append_to_response", "credits,watch/providers,external_ids"),
+            ],
         )
         .map_err(|_| ApiError::internal()),
         ApiRoute::Season { id, season } => Url::parse_with_params(
@@ -163,7 +166,7 @@ pub fn cache_key_url(route: &ApiRoute) -> Option<String> {
         .ok()
         .map(|u| u.to_string()),
         ApiRoute::Title { kind, id } => Some(format!(
-            "https://cue-api.cache/v2/title/{}/{id}",
+            "https://cue-api.cache/v3/title/{}/{id}",
             kind.as_str()
         )),
         ApiRoute::Season { id, season } => {
@@ -180,7 +183,7 @@ pub fn cache_key_url(route: &ApiRoute) -> Option<String> {
 /// 1,000 KV writes/day limit (`docs/decisions/0003-api-host.md`).
 pub fn kv_cache_key(route: &ApiRoute) -> Option<String> {
     match route {
-        ApiRoute::Title { kind, id } => Some(format!("title:v2:{}:{id}", kind.as_str())),
+        ApiRoute::Title { kind, id } => Some(format!("title:v3:{}:{id}", kind.as_str())),
         ApiRoute::Season { id, season } => Some(format!("season:v3:{id}:{season}")),
         ApiRoute::Trending => Some("trending:v2:week".to_string()),
         ApiRoute::Health | ApiRoute::Search { .. } => None,
@@ -339,6 +342,6 @@ mod tests {
             kind: TitleKindParam::Tv,
             id: 95396,
         };
-        assert_eq!(kv_cache_key(&title).as_deref(), Some("title:v2:tv:95396"));
+        assert_eq!(kv_cache_key(&title).as_deref(), Some("title:v3:tv:95396"));
     }
 }

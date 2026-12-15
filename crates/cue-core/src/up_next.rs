@@ -276,6 +276,7 @@ mod tests {
             status,
             first_air_date: Some(d(2022, 1, 1)),
             tint: None,
+            details: Default::default(),
         }
     }
 
@@ -288,6 +289,7 @@ mod tests {
             status: TitleStatus::Released,
             first_air_date: release,
             tint: None,
+            details: Default::default(),
         }
     }
 

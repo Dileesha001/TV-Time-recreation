@@ -2,13 +2,15 @@
 
 use chrono::NaiveDate;
 use cue_core::{
-    Episode, EpisodeCrewMember, EpisodeGuestStar, Title, TitleId, TitleKind, TitleStatus,
+    CastMember, CompanyCredit, Episode, EpisodeCrewMember, EpisodeGuestStar, RegionWatchProviders,
+    Title, TitleDetails, TitleId, TitleKind, TitleStatus, WatchProvider,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::types::{
-    TmdbEpisode, TmdbMediaSummary, TmdbMovieDetails, TmdbSeasonDetails, TmdbTvDetails,
+    TmdbCompany, TmdbCredits, TmdbEpisode, TmdbMediaSummary, TmdbMovieDetails, TmdbSeasonDetails,
+    TmdbTvDetails, TmdbWatchProvider, TmdbWatchProvidersResponse,
 };
 
 /// A TMDB payload did not contain enough valid information to create a core value.
@@ -52,6 +54,135 @@ fn status(value: Option<&str>) -> TitleStatus {
     }
 }
 
+fn rating_tenths(vote_average: Option<f64>, vote_count: Option<u32>) -> Option<u8> {
+    vote_average.and_then(|avg| {
+        if !avg.is_finite() || avg <= 0.0 || vote_count == Some(0) {
+            None
+        } else {
+            let tenths = (avg.clamp(0.0, 10.0) * 10.0).round() as u8;
+            (tenths > 0).then_some(tenths)
+        }
+    })
+}
+
+fn map_companies(companies: &[TmdbCompany]) -> Vec<CompanyCredit> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for company in companies {
+        let Some(name) = trimmed_non_empty(company.name.as_deref()) else {
+            continue;
+        };
+        if seen.insert(name.clone()) {
+            out.push(CompanyCredit {
+                name,
+                logo_path: trimmed_non_empty(company.logo_path.as_deref()),
+            });
+            if out.len() >= 6 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn map_directors(credits: Option<&TmdbCredits>) -> Vec<String> {
+    let Some(credits) = credits else {
+        return Vec::new();
+    };
+    let mut seen = BTreeSet::new();
+    let mut directors = Vec::new();
+    for member in &credits.crew {
+        if trimmed_non_empty(member.job.as_deref()).as_deref() != Some("Director") {
+            continue;
+        }
+        let Some(name) = trimmed_non_empty(member.name.as_deref()) else {
+            continue;
+        };
+        if seen.insert(name.clone()) {
+            directors.push(name);
+            if directors.len() >= 5 {
+                break;
+            }
+        }
+    }
+    directors
+}
+
+fn map_cast(credits: Option<&TmdbCredits>) -> Vec<CastMember> {
+    let Some(credits) = credits else {
+        return Vec::new();
+    };
+    let mut indices: Vec<usize> = (0..credits.cast.len()).collect();
+    indices.sort_by_key(|&i| credits.cast[i].order.unwrap_or(i32::MAX));
+    let mut seen = BTreeSet::new();
+    let mut cast = Vec::new();
+    for idx in indices {
+        let c = &credits.cast[idx];
+        let Some(name) = trimmed_non_empty(c.name.as_deref()) else {
+            continue;
+        };
+        if seen.insert(name.clone()) {
+            cast.push(CastMember {
+                name,
+                character: trimmed_non_empty(c.character.as_deref()),
+                profile_path: trimmed_non_empty(c.profile_path.as_deref()),
+            });
+            if cast.len() >= 10 {
+                break;
+            }
+        }
+    }
+    cast
+}
+
+fn map_provider_list(items: &[TmdbWatchProvider], cap: usize) -> Vec<WatchProvider> {
+    let mut indices: Vec<usize> = (0..items.len()).collect();
+    indices.sort_by_key(|&i| items[i].display_priority.unwrap_or(i32::MAX));
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for idx in indices {
+        let p = &items[idx];
+        let Some(name) = trimmed_non_empty(p.provider_name.as_deref()) else {
+            continue;
+        };
+        if seen.insert(name.clone()) {
+            out.push(WatchProvider {
+                name,
+                logo_path: trimmed_non_empty(p.logo_path.as_deref()),
+            });
+            if out.len() >= cap {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn map_watch_providers(
+    resp: Option<&TmdbWatchProvidersResponse>,
+) -> BTreeMap<String, RegionWatchProviders> {
+    let Some(resp) = resp else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    for (region, entry) in &resp.results {
+        let region_code = region.trim().to_ascii_uppercase();
+        if region_code.is_empty() {
+            continue;
+        }
+        let mapped = RegionWatchProviders {
+            link: trimmed_non_empty(entry.link.as_deref()),
+            stream: map_provider_list(&entry.flatrate, 6),
+            rent: map_provider_list(&entry.rent, 4),
+            buy: map_provider_list(&entry.buy, 4),
+        };
+        if !mapped.is_empty() {
+            out.insert(region_code, mapped);
+        }
+    }
+    out
+}
+
 /// Maps a TMDB search/trending TV item. Other media types are rejected explicitly.
 pub fn map_tv_summary(summary: &TmdbMediaSummary) -> Result<Title, MappingError> {
     if summary.media_type.as_deref() != Some("tv") {
@@ -68,6 +199,7 @@ pub fn map_tv_summary(summary: &TmdbMediaSummary) -> Result<Title, MappingError>
         status: TitleStatus::Unknown,
         first_air_date: date(summary.first_air_date.as_deref()),
         tint: None,
+        details: TitleDetails::default(),
     })
 }
 
@@ -87,11 +219,31 @@ pub fn map_movie_summary(summary: &TmdbMediaSummary) -> Result<Title, MappingErr
         status: TitleStatus::Unknown,
         first_air_date: date(summary.release_date.as_deref()),
         tint: None,
+        details: TitleDetails::default(),
     })
 }
 
 /// Maps detailed TV metadata, leaving absent or malformed air dates empty.
 pub fn map_tv_details(details: &TmdbTvDetails) -> Result<Title, MappingError> {
+    let mut seen_creators = BTreeSet::new();
+    let mut creators = Vec::new();
+    for creator in &details.created_by {
+        if let Some(name) = trimmed_non_empty(creator.name.as_deref())
+            && seen_creators.insert(name.clone())
+        {
+            creators.push(name);
+            if creators.len() >= 5 {
+                break;
+            }
+        }
+    }
+
+    let companies_src = if !details.networks.is_empty() {
+        &details.networks
+    } else {
+        &details.production_companies
+    };
+
     Ok(Title {
         tmdb_id: details.id,
         kind: TitleKind::Tv,
@@ -103,11 +255,34 @@ pub fn map_tv_details(details: &TmdbTvDetails) -> Result<Title, MappingError> {
         status: status(details.status.as_deref()),
         first_air_date: date(details.first_air_date.as_deref()),
         tint: None,
+        details: TitleDetails {
+            overview: trimmed_non_empty(details.overview.as_deref()),
+            imdb_id: details
+                .external_ids
+                .as_ref()
+                .and_then(|e| trimmed_non_empty(e.imdb_id.as_deref())),
+            imdb_rating_tenths: rating_tenths(details.imdb_rating, details.imdb_votes),
+            imdb_vote_count: details.imdb_votes.filter(|&v| v > 0),
+            tmdb_rating_tenths: rating_tenths(details.vote_average, details.vote_count),
+            tmdb_vote_count: details.vote_count.filter(|&v| v > 0),
+            directors: map_directors(details.credits.as_ref()),
+            creators,
+            networks: map_companies(companies_src),
+            cast: map_cast(details.credits.as_ref()),
+            watch_providers: map_watch_providers(details.watch_providers.as_ref()),
+        },
     })
 }
 
 /// Maps detailed movie metadata. The core title uses `first_air_date` for its release date too.
 pub fn map_movie_details(details: &TmdbMovieDetails) -> Result<Title, MappingError> {
+    let imdb_id = trimmed_non_empty(details.imdb_id.as_deref()).or_else(|| {
+        details
+            .external_ids
+            .as_ref()
+            .and_then(|e| trimmed_non_empty(e.imdb_id.as_deref()))
+    });
+
     Ok(Title {
         tmdb_id: details.id,
         kind: TitleKind::Movie,
@@ -119,6 +294,19 @@ pub fn map_movie_details(details: &TmdbMovieDetails) -> Result<Title, MappingErr
         status: status(details.status.as_deref()),
         first_air_date: date(details.release_date.as_deref()),
         tint: None,
+        details: TitleDetails {
+            overview: trimmed_non_empty(details.overview.as_deref()),
+            imdb_id,
+            imdb_rating_tenths: rating_tenths(details.imdb_rating, details.imdb_votes),
+            imdb_vote_count: details.imdb_votes.filter(|&v| v > 0),
+            tmdb_rating_tenths: rating_tenths(details.vote_average, details.vote_count),
+            tmdb_vote_count: details.vote_count.filter(|&v| v > 0),
+            directors: map_directors(details.credits.as_ref()),
+            creators: Vec::new(),
+            networks: map_companies(&details.production_companies),
+            cast: map_cast(details.credits.as_ref()),
+            watch_providers: map_watch_providers(details.watch_providers.as_ref()),
+        },
     })
 }
 

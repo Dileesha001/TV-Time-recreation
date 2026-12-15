@@ -1065,6 +1065,81 @@ p {{
     border-color: var(--accent);
 }}
 
+/* Title overview, ratings, watch providers, companies, and main actors */
+.cue-title-details {{
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 22px;
+}}
+
+.cue-rating-strip {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}}
+
+.cue-rating-pill {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    color: var(--text);
+    font-size: var(--fs-14);
+    font-weight: 600;
+}}
+
+.cue-imdb-pill {{
+    border-color: var(--accent);
+    color: var(--accent);
+}}
+
+.cue-provider-group {{
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+}}
+
+.cue-provider-chips {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}}
+
+.cue-provider-chip {{
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--hairline);
+    color: var(--text);
+    font-size: var(--fs-12);
+    font-weight: 600;
+}}
+
+.cue-provider-logo {{
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    object-fit: cover;
+    display: block;
+}}
+
+.cue-company-list {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+}}
+
 @media (prefers-reduced-motion: reduce) {{
     .cue-ep-still-img {{
         transition: none;

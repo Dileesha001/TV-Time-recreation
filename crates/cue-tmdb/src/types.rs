@@ -4,6 +4,8 @@
 //! explicit `null` for an array) so partial, trimmed, or community-edited responses never fail
 //! deserialization.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Deserializer, Serialize};
 
 fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
@@ -152,6 +154,82 @@ pub struct TmdbEpisode {
     pub guest_stars: Vec<TmdbGuestStar>,
 }
 
+/// External IDs attached via `append_to_response=external_ids`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbExternalIds {
+    #[serde(default)]
+    pub imdb_id: Option<String>,
+}
+
+/// Series creator entry on `GET /3/tv/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbCreator {
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// Broadcasting network or production company entry on TMDB TV/movie details.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbCompany {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub logo_path: Option<String>,
+}
+
+/// Cast member entry attached via `append_to_response=credits`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbCastMember {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub character: Option<String>,
+    #[serde(default)]
+    pub profile_path: Option<String>,
+    #[serde(default)]
+    pub order: Option<i32>,
+}
+
+/// Credits payload attached via `append_to_response=credits`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbCredits {
+    #[serde(default, deserialize_with = "null_default")]
+    pub cast: Vec<TmdbCastMember>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub crew: Vec<TmdbCrewMember>,
+}
+
+/// Single streaming / rent / buy provider entry from TMDB `watch/providers`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbWatchProvider {
+    #[serde(default)]
+    pub provider_name: Option<String>,
+    #[serde(default)]
+    pub logo_path: Option<String>,
+    #[serde(default)]
+    pub display_priority: Option<i32>,
+}
+
+/// Per-region watch provider availability from TMDB `watch/providers`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbRegionWatchProviders {
+    #[serde(default)]
+    pub link: Option<String>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub flatrate: Vec<TmdbWatchProvider>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub rent: Vec<TmdbWatchProvider>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub buy: Vec<TmdbWatchProvider>,
+}
+
+/// Watch providers wrapper attached via `append_to_response=watch/providers`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TmdbWatchProvidersResponse {
+    #[serde(default, deserialize_with = "null_default")]
+    pub results: BTreeMap<String, TmdbRegionWatchProviders>,
+}
+
 /// Response from `GET /3/tv/{id}`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TmdbTvDetails {
@@ -180,20 +258,40 @@ pub struct TmdbTvDetails {
     pub number_of_seasons: Option<u32>,
     #[serde(default)]
     pub number_of_episodes: Option<u32>,
+    #[serde(default)]
+    pub vote_average: Option<f64>,
+    #[serde(default)]
+    pub vote_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imdb_rating: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imdb_votes: Option<u32>,
     #[serde(default, deserialize_with = "null_default")]
     pub episode_run_time: Vec<i32>,
     #[serde(default, deserialize_with = "null_default")]
     pub genres: Vec<TmdbGenre>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub created_by: Vec<TmdbCreator>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub networks: Vec<TmdbCompany>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub production_companies: Vec<TmdbCompany>,
     #[serde(default, deserialize_with = "null_default")]
     pub seasons: Vec<TmdbSeasonSummary>,
     #[serde(default)]
     pub next_episode_to_air: Option<TmdbEpisode>,
     #[serde(default)]
     pub last_episode_to_air: Option<TmdbEpisode>,
+    #[serde(default)]
+    pub external_ids: Option<TmdbExternalIds>,
+    #[serde(default)]
+    pub credits: Option<TmdbCredits>,
+    #[serde(default, rename = "watch/providers")]
+    pub watch_providers: Option<TmdbWatchProvidersResponse>,
 }
 
 /// Response from `GET /3/movie/{id}`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TmdbMovieDetails {
     pub id: u64,
     #[serde(default)]
@@ -214,8 +312,26 @@ pub struct TmdbMovieDetails {
     pub poster_path: Option<String>,
     #[serde(default)]
     pub backdrop_path: Option<String>,
+    #[serde(default)]
+    pub vote_average: Option<f64>,
+    #[serde(default)]
+    pub vote_count: Option<u32>,
+    #[serde(default)]
+    pub imdb_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imdb_rating: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imdb_votes: Option<u32>,
     #[serde(default, deserialize_with = "null_default")]
     pub genres: Vec<TmdbGenre>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub production_companies: Vec<TmdbCompany>,
+    #[serde(default)]
+    pub external_ids: Option<TmdbExternalIds>,
+    #[serde(default)]
+    pub credits: Option<TmdbCredits>,
+    #[serde(default, rename = "watch/providers")]
+    pub watch_providers: Option<TmdbWatchProvidersResponse>,
 }
 
 /// Response from `GET /3/tv/{id}/season/{season_number}`.

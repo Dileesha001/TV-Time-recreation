@@ -255,6 +255,7 @@ mod tests {
                 status: TitleStatus::ReturningSeries,
                 first_air_date: None,
                 tint: None,
+                details: Default::default(),
             },
         );
         titles.insert(
@@ -267,6 +268,7 @@ mod tests {
                 status: TitleStatus::ReturningSeries,
                 first_air_date: None,
                 tint: None,
+                details: Default::default(),
             },
         );
         titles.insert(
@@ -279,6 +281,7 @@ mod tests {
                 status: TitleStatus::Released,
                 first_air_date: None,
                 tint: None,
+                details: Default::default(),
             },
         );
 

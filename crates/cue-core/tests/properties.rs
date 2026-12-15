@@ -95,6 +95,7 @@ fn arb_title() -> impl Strategy<Value = Title> {
                 status,
                 first_air_date,
                 tint,
+                details: Default::default(),
             },
         )
 }

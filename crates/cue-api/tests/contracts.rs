@@ -47,6 +47,13 @@ fn trimmed_tv_and_movie_details_match_cue_tmdb_and_map_to_core() {
     let tv_title = map_tv_details(&tv_details).expect("map TV details");
     assert_eq!(tv_title.id(), TitleId::tv(1001));
     assert_eq!(tv_title.status, TitleStatus::ReturningSeries);
+    assert!(tv_title.details.overview.is_some());
+    assert_eq!(tv_title.details.imdb_id.as_deref(), Some("tt1234567"));
+    assert_eq!(tv_title.details.directors, vec!["Maya Lin".to_string()]);
+    assert_eq!(tv_title.details.creators, vec!["Nadia Solis".to_string()]);
+    assert_eq!(tv_title.details.networks[0].name, "Harbor Broadcast");
+    assert_eq!(tv_title.details.cast.len(), 2);
+    assert!(!tv_title.details.watch_providers.is_empty());
 
     let trimmed_movie = trim_movie_details(MOVIE_DETAILS_FIXTURE).expect("trim movie details");
     let movie_details: TmdbMovieDetails =
@@ -54,6 +61,13 @@ fn trimmed_tv_and_movie_details_match_cue_tmdb_and_map_to_core() {
     let movie_title = map_movie_details(&movie_details).expect("map movie details");
     assert_eq!(movie_title.id(), TitleId::movie(2001));
     assert_eq!(movie_title.status, TitleStatus::Released);
+    assert!(movie_title.details.overview.is_some());
+    assert_eq!(
+        movie_title.details.directors,
+        vec!["Kenji Sato".to_string()]
+    );
+    assert_eq!(movie_title.details.networks[0].name, "Northstar Pictures");
+    assert_eq!(movie_title.details.cast.len(), 1);
 }
 
 #[test]

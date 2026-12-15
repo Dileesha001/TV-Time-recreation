@@ -710,7 +710,7 @@ mod tests {
 
     use crate::model::{
         Episode, EpisodeFeedback, EpisodeMood, RuntimeUnits, Settings, ThemePreference, Title,
-        TitleId, TitleKind, TitleStatus, TrackedTitle, TrackingState, WatchedEpisode,
+        TitleDetails, TitleId, TitleKind, TitleStatus, TrackedTitle, TrackingState, WatchedEpisode,
     };
     use crate::store::{MemoryStore, Store};
 
@@ -737,6 +737,7 @@ mod tests {
             status: TitleStatus::ReturningSeries,
             first_air_date: Some(d(2022, 2, 18)),
             tint: Some("#1D3A57".to_string()),
+            details: TitleDetails::default(),
         };
         let movie = Title {
             tmdb_id: 5072,
@@ -746,6 +747,7 @@ mod tests {
             status: TitleStatus::Released,
             first_air_date: Some(d(2006, 8, 25)),
             tint: None,
+            details: TitleDetails::default(),
         };
         store.put_title(show.clone()).await.unwrap();
         store.put_title(movie.clone()).await.unwrap();
@@ -899,6 +901,7 @@ mod tests {
                 status: TitleStatus::Unknown,
                 first_air_date: None,
                 tint: None,
+                details: TitleDetails::default(),
             })
             .await
             .unwrap();

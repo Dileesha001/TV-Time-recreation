@@ -99,6 +99,7 @@ mod tests {
                 status: TitleStatus::ReturningSeries,
                 first_air_date: NaiveDate::from_ymd_opt(2022, 2, 18),
                 tint: Some("#1D3A57".to_string()),
+                details: Default::default(),
             };
             let ep1 = Episode {
                 title_id: show_id,

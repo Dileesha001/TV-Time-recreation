@@ -9,9 +9,11 @@ pub use mapping::{
 };
 
 pub use types::{
-    TmdbConfiguration, TmdbCrewMember, TmdbEpisode, TmdbGenre, TmdbGuestStar, TmdbImageConfig,
-    TmdbMediaSummary, TmdbMovieDetails, TmdbPagedResponse, TmdbSearchMultiResponse,
-    TmdbSeasonDetails, TmdbSeasonSummary, TmdbTrendingResponse, TmdbTvDetails,
+    TmdbCastMember, TmdbCompany, TmdbConfiguration, TmdbCreator, TmdbCredits, TmdbCrewMember,
+    TmdbEpisode, TmdbExternalIds, TmdbGenre, TmdbGuestStar, TmdbImageConfig, TmdbMediaSummary,
+    TmdbMovieDetails, TmdbPagedResponse, TmdbRegionWatchProviders, TmdbSearchMultiResponse,
+    TmdbSeasonDetails, TmdbSeasonSummary, TmdbTrendingResponse, TmdbTvDetails, TmdbWatchProvider,
+    TmdbWatchProvidersResponse,
 };
 
 /// Returns the crate name for smoke testing.

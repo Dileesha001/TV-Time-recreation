@@ -374,6 +374,7 @@ mod tests {
             status: TitleStatus::Planned,
             first_air_date: Some(d(2027, 5, 1)),
             tint: None,
+            details: Default::default(),
         };
         assert_eq!(
             calculate_title_progress(&unreleased, &[], &[], today),
@@ -388,6 +389,7 @@ mod tests {
             status: TitleStatus::Released,
             first_air_date: Some(d(2025, 5, 1)),
             tint: None,
+            details: Default::default(),
         };
         assert_eq!(
             calculate_title_progress(&released, &[], &[], today),
@@ -422,6 +424,7 @@ mod tests {
                     status: TitleStatus::ReturningSeries,
                     first_air_date: Some(d(2022, 2, 18)),
                     tint: None,
+                    details: Default::default(),
                 })
                 .await
                 .unwrap();

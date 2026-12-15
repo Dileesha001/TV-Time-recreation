@@ -78,6 +78,22 @@ fn tv_details_fixture_deserializes_and_maps() {
     assert_eq!(title.status, TitleStatus::ReturningSeries);
     assert_eq!(title.first_air_date, NaiveDate::from_ymd_opt(2024, 3, 15));
     assert_eq!(title.poster_path.as_deref(), Some("/harbor-light.jpg"));
+    assert_eq!(
+        title.details.overview.as_deref(),
+        Some("A small coastal watchtower crew tracks mysterious offshore signals.")
+    );
+    assert_eq!(title.details.tmdb_rating_tenths, Some(84));
+    assert_eq!(title.details.tmdb_vote_count, Some(320));
+    assert_eq!(title.details.imdb_id.as_deref(), Some("tt1234567"));
+    assert_eq!(title.details.creators, vec!["Nadia Solis".to_string()]);
+    assert_eq!(title.details.directors, vec!["Maya Lin".to_string()]);
+    assert_eq!(title.details.networks[0].name, "Harbor Broadcast");
+    assert_eq!(title.details.cast.len(), 2);
+    assert_eq!(title.details.cast[0].name, "Clara Reyes");
+    assert_eq!(
+        title.details.watch_providers["US"].stream[0].name,
+        "Harbor+"
+    );
 }
 
 #[test]
@@ -94,6 +110,15 @@ fn movie_details_fixture_deserializes_and_maps() {
     assert_eq!(title.status, TitleStatus::Released);
     assert_eq!(title.first_air_date, NaiveDate::from_ymd_opt(2023, 10, 20));
     assert_eq!(title.poster_path.as_deref(), Some("/midnight-signal.jpg"));
+    assert_eq!(title.details.tmdb_rating_tenths, Some(78));
+    assert_eq!(title.details.imdb_id.as_deref(), Some("tt7654321"));
+    assert_eq!(title.details.directors, vec!["Kenji Sato".to_string()]);
+    assert_eq!(title.details.networks[0].name, "Northstar Pictures");
+    assert_eq!(title.details.cast[0].name, "Aria Patel");
+    assert_eq!(
+        title.details.watch_providers["US"].rent[0].name,
+        "Amazon Video"
+    );
 }
 
 #[test]

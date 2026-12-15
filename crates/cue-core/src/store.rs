@@ -427,7 +427,8 @@ pub mod contract {
 
     use crate::model::{
         Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, RuntimeUnits, Settings, ThemePreference,
-        Title, TitleId, TitleKind, TitleStatus, TrackedTitle, TrackingState, WatchedEpisode,
+        Title, TitleDetails, TitleId, TitleKind, TitleStatus, TrackedTitle, TrackingState,
+        WatchedEpisode,
     };
 
     use super::Store;
@@ -445,6 +446,7 @@ pub mod contract {
             status: TitleStatus::ReturningSeries,
             first_air_date: NaiveDate::from_ymd_opt(2022, 2, 18),
             tint: Some("#1D3A57".to_string()),
+            details: TitleDetails::default(),
         }
     }
 
@@ -457,6 +459,7 @@ pub mod contract {
             status: TitleStatus::Released,
             first_air_date: NaiveDate::from_ymd_opt(2006, 8, 25),
             tint: None,
+            details: TitleDetails::default(),
         }
     }
 

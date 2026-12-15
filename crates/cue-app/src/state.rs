@@ -371,10 +371,13 @@ impl AppState {
     /// Saves a title + tracking state locally first, then hydrates full details/seasons if TV.
     pub fn track_title(&mut self, mut title: Title, new_state: TrackingState) {
         let id = title.id();
-        if let Some(existing) = self.titles.peek().get(&id)
-            && title.tint.is_none()
-        {
-            title.tint = existing.tint.clone();
+        if let Some(existing) = self.titles.peek().get(&id) {
+            if title.tint.is_none() {
+                title.tint = existing.tint.clone();
+            }
+            if title.details.is_empty() && !existing.details.is_empty() {
+                title.details = existing.details.clone();
+            }
         }
         if title.tint.is_none() && title.poster_path.is_none() {
             title.tint = Some(fallback_tint_for_id(id));
@@ -1234,6 +1237,7 @@ mod tests {
                     status: TitleStatus::Ended,
                     first_air_date: NaiveDate::from_ymd_opt(2024, 1, 1),
                     tint: None,
+                    details: Default::default(),
                 })
                 .await
                 .unwrap();
@@ -1321,6 +1325,7 @@ mod tests {
                     status: TitleStatus::ReturningSeries,
                     first_air_date: NaiveDate::from_ymd_opt(2025, 1, 1),
                     tint: None,
+                    details: Default::default(),
                 })
                 .await
                 .unwrap();
@@ -1369,6 +1374,7 @@ mod tests {
                     status: TitleStatus::Released,
                     first_air_date: NaiveDate::from_ymd_opt(2024, 5, 1),
                     tint: None,
+                    details: Default::default(),
                 })
                 .await
                 .unwrap();

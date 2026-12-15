@@ -494,6 +494,7 @@ mod tests {
             status: TitleStatus::ReturningSeries,
             first_air_date: Some(d(2024, 1, 1)),
             tint: None,
+            details: Default::default(),
         };
         let tracked = TrackedTitle {
             title_id: id,

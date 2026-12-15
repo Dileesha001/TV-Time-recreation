@@ -2,14 +2,42 @@
   "id": 2001,
   "title": "Midnight Signal",
   "original_title": "Midnight Signal",
+  "overview": "An astronomer decodes an impossible radio pulse from beyond Jupiter.",
   "status": "Released",
   "release_date": "2023-10-20",
   "runtime": 104,
   "poster_path": "/midnight-signal.jpg",
+  "vote_average": 7.8,
+  "vote_count": 910,
+  "imdb_id": "tt7654321",
   "genres": [
     {
       "id": 878,
       "name": "Science Fiction"
     }
-  ]
+  ],
+  "production_companies": [
+    { "name": "Northstar Pictures", "logo_path": "/northstar.png" }
+  ],
+  "credits": {
+    "cast": [
+      { "name": "Aria Patel", "character": "Dr. Noor", "profile_path": "/aria.jpg", "order": 0 }
+    ],
+    "crew": [
+      { "name": "Kenji Sato", "job": "Director", "department": "Directing" }
+    ]
+  },
+  "watch/providers": {
+    "results": {
+      "US": {
+        "link": "https://www.themoviedb.org/movie/2001/watch?locale=US",
+        "flatrate": [
+          { "provider_name": "SignalStream", "logo_path": "/sig.png", "display_priority": 1 }
+        ],
+        "rent": [
+          { "provider_name": "Amazon Video", "logo_path": "/amz.png", "display_priority": 2 }
+        ]
+      }
+    }
+  }
 }

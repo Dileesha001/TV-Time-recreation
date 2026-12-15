@@ -1,12 +1,15 @@
 {
   "id": 1001,
   "name": "Harbor Light",
+  "overview": "A small coastal watchtower crew tracks mysterious offshore signals.",
   "status": "Returning Series",
   "first_air_date": "2024-03-15",
   "poster_path": "/harbor-light.jpg",
   "in_production": true,
   "number_of_seasons": 2,
   "number_of_episodes": 10,
+  "vote_average": 8.4,
+  "vote_count": 320,
   "episode_run_time": null,
   "genres": [
     {
@@ -14,6 +17,39 @@
       "name": "Drama"
     }
   ],
+  "created_by": [
+    { "name": "Nadia Solis" }
+  ],
+  "networks": [
+    { "name": "Harbor Broadcast", "logo_path": "/hb-net.png" }
+  ],
+  "external_ids": {
+    "imdb_id": "tt1234567"
+  },
+  "credits": {
+    "cast": [
+      { "name": "Clara Reyes", "character": "Mara", "profile_path": "/clara.jpg", "order": 0 },
+      { "name": "Devon Hale", "character": "Theo", "profile_path": null, "order": 1 }
+    ],
+    "crew": [
+      { "name": "Maya Lin", "job": "Director", "department": "Directing" },
+      { "name": "Sam Gaffer", "job": "Gaffer", "department": "Lighting" }
+    ]
+  },
+  "watch/providers": {
+    "results": {
+      "US": {
+        "link": "https://www.themoviedb.org/tv/1001/watch?locale=US",
+        "flatrate": [
+          { "provider_name": "Harbor+", "logo_path": "/harbor-plus.png", "display_priority": 1 }
+        ],
+        "rent": [],
+        "buy": [
+          { "provider_name": "Apple TV", "logo_path": "/apple.png", "display_priority": 3 }
+        ]
+      }
+    }
+  },
   "seasons": [
     {
       "season_number": 0,

@@ -24,10 +24,10 @@ use crate::cache::{
 };
 use crate::error::{ApiError, map_upstream_status};
 use crate::routes::{
-    ApiRoute, DEFAULT_ALLOWED_ORIGINS, cache_key_url, is_allowed_origin, kv_cache_key, parse_route,
-    tmdb_url,
+    ApiRoute, DEFAULT_ALLOWED_ORIGINS, TitleKindParam, cache_key_url, is_allowed_origin,
+    kv_cache_key, parse_route, tmdb_url,
 };
-use crate::trim::trim_for_route;
+use crate::trim::{attach_omdb_rating, extract_imdb_id, trim_for_route};
 
 const DEFAULT_TMDB_BASE_URL: &str = "https://api.themoviedb.org/3";
 const STALE_CLIENT_MAX_AGE_SECS: u64 = 60;
@@ -120,6 +120,69 @@ fn build_json_response(
         .map_err(|_| ApiError::internal())
 }
 
+#[derive(serde::Deserialize)]
+struct OmdbPartial {
+    #[serde(rename = "imdbRating")]
+    imdb_rating: Option<String>,
+    #[serde(rename = "imdbVotes")]
+    imdb_votes: Option<String>,
+}
+
+async fn maybe_attach_omdb(env: &Env, kind: TitleKindParam, trimmed_json: String) -> String {
+    let omdb_key = env
+        .secret("OMDB_API_KEY")
+        .map(|s| s.to_string())
+        .ok()
+        .or_else(|| env_var_string(env, "OMDB_API_KEY"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let Some(omdb_key) = omdb_key else {
+        return trimmed_json;
+    };
+    let Some(imdb_id) = extract_imdb_id(&trimmed_json, kind) else {
+        return trimmed_json;
+    };
+    let Ok(omdb_url) = worker::Url::parse_with_params(
+        "https://www.omdbapi.com/",
+        &[("i", imdb_id.as_str()), ("apikey", omdb_key.as_str())],
+    ) else {
+        return trimmed_json;
+    };
+
+    let headers = Headers::new();
+    let _ = headers.set("Accept", "application/json");
+    let mut init = RequestInit::new();
+    init.with_method(Method::Get).with_headers(headers);
+    let Ok(req) = Request::new_with_init(omdb_url.as_str(), &init) else {
+        return trimmed_json;
+    };
+    let Ok(mut resp) = Fetch::Request(req).send().await else {
+        return trimmed_json;
+    };
+    if resp.status_code() >= 400 {
+        return trimmed_json;
+    }
+    let Ok(body) = resp.text().await else {
+        return trimmed_json;
+    };
+    let Ok(parsed) = serde_json::from_str::<OmdbPartial>(&body) else {
+        return trimmed_json;
+    };
+    let Some(rating) = parsed
+        .imdb_rating
+        .as_deref()
+        .and_then(|s| s.trim().parse::<f64>().ok())
+    else {
+        return trimmed_json;
+    };
+    let votes = parsed
+        .imdb_votes
+        .as_deref()
+        .and_then(|s| s.replace(',', "").trim().parse::<u32>().ok());
+
+    attach_omdb_rating(&trimmed_json, kind, rating, votes).unwrap_or(trimmed_json)
+}
+
 async fn fetch_tmdb_trimmed(env: &Env, route: &ApiRoute) -> std::result::Result<String, ApiError> {
     let token = env
         .secret("TMDB_READ_ACCESS_TOKEN")
@@ -169,7 +232,11 @@ async fn fetch_tmdb_trimmed(env: &Env, route: &ApiRoute) -> std::result::Result<
         console_error!("Failed to read TMDB response body: {err}");
         ApiError::upstream_invalid_json()
     })?;
-    trim_for_route(route, &raw_body)
+    let trimmed = trim_for_route(route, &raw_body)?;
+    if let ApiRoute::Title { kind, .. } = route {
+        return Ok(maybe_attach_omdb(env, *kind, trimmed).await);
+    }
+    Ok(trimmed)
 }
 
 async fn handle_request(

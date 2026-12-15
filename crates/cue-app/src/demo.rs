@@ -65,6 +65,7 @@ pub fn generate_demo_dataset(count: usize, today: NaiveDate, now: DateTime<Utc>)
             status,
             first_air_date: Some(first_air_date),
             tint: Some(tint_palette[idx % tint_palette.len()].to_string()),
+            details: Default::default(),
         });
 
         let added_at = now - Duration::hours(idx as i64);

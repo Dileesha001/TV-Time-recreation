@@ -411,6 +411,7 @@ mod tests {
             status,
             first_air_date: NaiveDate::from_ymd_opt(2022, 2, 18),
             tint: None,
+            details: Default::default(),
         }
     }
 

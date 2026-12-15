@@ -13,11 +13,12 @@ use crate::components::status_banner::{ErrorBanner, OfflineBanner};
 use crate::state::AppState;
 use crate::transfer::{csv_backup_filename, json_backup_filename, trigger_download};
 
-const REGIONS: [(&str, &str); 14] = [
+const REGIONS: [(&str, &str); 15] = [
     ("US", "United States (US)"),
     ("GB", "United Kingdom (GB)"),
     ("CA", "Canada (CA)"),
     ("AU", "Australia (AU)"),
+    ("LK", "Sri Lanka (LK)"),
     ("DE", "Germany (DE)"),
     ("FR", "France (FR)"),
     ("IN", "India (IN)"),

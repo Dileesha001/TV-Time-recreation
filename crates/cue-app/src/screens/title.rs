@@ -4,16 +4,99 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dioxus::prelude::*;
 
-use cue_core::{Episode, TitleId, TitleKind, TitleStatus, TrackingState, calculate_title_progress};
+use cue_core::{
+    Episode, RegionWatchProviders, TitleId, TitleKind, TitleStatus, TrackingState, WatchProvider,
+    calculate_title_progress,
+};
 
+use crate::api::tmdb_image_url;
 use crate::app::Route;
 use crate::clock::local_today;
 use crate::components::poster::Poster;
 use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
+use crate::screens::episode::format_tmdb_rating;
 use crate::screens::series_end::{is_final_aired_episode, season_finishes_aired_episodes};
 use crate::state::AppState;
 use crate::tint::fallback_tint_for_id;
+
+/// Validates an IMDb ID (`tt...`) and builds a canonical IMDb title URL.
+pub fn imdb_url(imdb_id: &str) -> Option<String> {
+    let trimmed = imdb_id.trim();
+    if trimmed.starts_with("tt")
+        && trimmed.len() >= 4
+        && trimmed[2..].bytes().all(|b| b.is_ascii_digit())
+    {
+        Some(format!("https://www.imdb.com/title/{trimmed}/"))
+    } else {
+        None
+    }
+}
+
+/// Picks the best watch provider group for `preferred_region`, falling back to `"US"`,
+/// then the first available region with listings.
+pub fn select_watch_providers<'a>(
+    providers: &'a BTreeMap<String, RegionWatchProviders>,
+    preferred_region: &str,
+) -> Option<(&'a str, &'a RegionWatchProviders)> {
+    let pref = preferred_region.trim().to_ascii_uppercase();
+    if !pref.is_empty()
+        && let Some((k, v)) = providers.get_key_value(&pref)
+        && !v.is_empty()
+    {
+        return Some((k.as_str(), v));
+    }
+    if pref != "US"
+        && let Some((k, v)) = providers.get_key_value("US")
+        && !v.is_empty()
+    {
+        return Some((k.as_str(), v));
+    }
+    providers
+        .iter()
+        .find(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k.as_str(), v))
+}
+
+fn actor_initials(name: &str) -> String {
+    name.split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase()
+}
+
+fn render_provider_group(label: &str, list: &[WatchProvider]) -> Element {
+    if list.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "cue-provider-group",
+            span { class: "cue-page-sub", "{label}" }
+            div { class: "cue-provider-chips",
+                for provider in list {
+                    {
+                        let pname = provider.name.clone();
+                        let logo = tmdb_image_url("w92", provider.logo_path.as_deref());
+                        rsx! {
+                            div { key: "{label}-{pname}", class: "cue-provider-chip",
+                                if let Some(url) = logo {
+                                    img {
+                                        src: "{url}",
+                                        alt: "{pname}",
+                                        class: "cue-provider-logo",
+                                        loading: "lazy",
+                                    }
+                                }
+                                span { "{pname}" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 fn parse_kind(raw: &str) -> Option<TitleKind> {
     match raw {
@@ -173,7 +256,21 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
         .unwrap_or_else(|| "Release date: TBA".to_string());
 
     let title_for_add = title.clone();
+    let title_for_planned = title.clone();
     let err_banner = refresh_error.read().clone();
+    let preferred_region = state.settings.read().region.clone();
+    let details = &title.details;
+    let imdb_link = details.imdb_id.as_deref().and_then(imdb_url);
+    let selected_providers = select_watch_providers(&details.watch_providers, &preferred_region);
+    let has_any_details = details.overview.is_some()
+        || details.imdb_rating_tenths.is_some()
+        || details.tmdb_rating_tenths.is_some()
+        || imdb_link.is_some()
+        || !details.directors.is_empty()
+        || !details.creators.is_empty()
+        || !details.networks.is_empty()
+        || !details.cast.is_empty()
+        || selected_providers.is_some();
 
     rsx! {
         section {
@@ -241,7 +338,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                             }
                             button {
                                 r#type: "button",
-                                onclick: move |_| state.track_title(title.clone(), TrackingState::Planned),
+                                onclick: move |_| state.track_title(title_for_planned.clone(), TrackingState::Planned),
                                 "Add to Planned"
                             }
                         }
@@ -256,6 +353,193 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
             ErrorBanner {
                 message: COPY_LOAD_ERROR.to_string(),
                 on_retry: move |_| fetched_for.set(None),
+            }
+        }
+
+        if *refreshing.read() && !has_any_details {
+            div { class: "cue-notice", role: "status", "Loading show details…" }
+        }
+
+        if has_any_details {
+            div { class: "cue-title-details",
+                // Ratings & IMDb link strip
+                if details.imdb_rating_tenths.is_some() || details.tmdb_rating_tenths.is_some() || imdb_link.is_some() {
+                    div { class: "cue-rating-strip",
+                        if let Some(tenths) = details.imdb_rating_tenths {
+                            {
+                                let score = format_tmdb_rating(tenths);
+                                if let Some(ref href) = imdb_link {
+                                    rsx! {
+                                        a {
+                                            href: "{href}",
+                                            target: "_blank",
+                                            rel: "noopener noreferrer",
+                                            class: "cue-rating-pill cue-imdb-pill cue-num",
+                                            "IMDb ★ {score} ↗"
+                                        }
+                                    }
+                                } else {
+                                    rsx! {
+                                        span { class: "cue-rating-pill cue-imdb-pill cue-num",
+                                            "IMDb ★ {score}"
+                                        }
+                                    }
+                                }
+                            }
+                        } else if let Some(ref href) = imdb_link {
+                            a {
+                                href: "{href}",
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                class: "cue-rating-pill cue-imdb-pill",
+                                "IMDb ↗"
+                            }
+                        }
+
+                        if let Some(tenths) = details.tmdb_rating_tenths {
+                            {
+                                let score = format_tmdb_rating(tenths);
+                                let votes = details
+                                    .tmdb_vote_count
+                                    .map(|v| format!(" · {v} votes"))
+                                    .unwrap_or_default();
+                                rsx! {
+                                    span { class: "cue-rating-pill cue-num",
+                                        "TMDB ★ {score}{votes}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Description / overview
+                if let Some(ref overview) = details.overview {
+                    section {
+                        h2 { class: "cue-section-heading", style: "margin-top: 0;", "Overview" }
+                        p { class: "cue-ep-overview", "{overview}" }
+                    }
+                }
+
+                // Where to watch (TMDB / JustWatch)
+                section {
+                    h2 { class: "cue-section-heading", style: "margin-top: 0;", "Where to watch" }
+                    div { class: "cue-card-box",
+                        if let Some((region_code, wp)) = selected_providers {
+                            div { class: "cue-notice-row",
+                                span { class: "cue-page-sub cue-num", "Region: {region_code}" }
+                                if let Some(ref link) = wp.link {
+                                    a {
+                                        href: "{link}",
+                                        target: "_blank",
+                                        rel: "noopener noreferrer",
+                                        class: "cue-text-link",
+                                        "View all on TMDB ↗"
+                                    }
+                                }
+                            }
+                            {render_provider_group("Stream", &wp.stream)}
+                            {render_provider_group("Rent", &wp.rent)}
+                            {render_provider_group("Buy", &wp.buy)}
+                            p { class: "cue-page-sub", style: "margin-top: 10px;",
+                                "Watch options sourced from "
+                                a {
+                                    href: "https://www.justwatch.com/",
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    class: "cue-text-link",
+                                    "JustWatch"
+                                }
+                                " via TMDB."
+                            }
+                        } else {
+                            p { class: "cue-page-sub",
+                                "No streaming or purchase listings found for your region ({preferred_region})."
+                            }
+                        }
+                    }
+                }
+
+                // Director / Creators & Broadcasting company / Studio
+                if !details.directors.is_empty() || !details.creators.is_empty() || !details.networks.is_empty() {
+                    section {
+                        h2 { class: "cue-section-heading", style: "margin-top: 0;", "Credits & network" }
+                        div { class: "cue-card-box cue-credits-list",
+                            if !details.directors.is_empty() {
+                                div {
+                                    span { class: "cue-page-sub", "Director: " }
+                                    strong { "{details.directors.join(\", \")}" }
+                                }
+                            }
+                            if !details.creators.is_empty() {
+                                div {
+                                    span { class: "cue-page-sub", "Created by: " }
+                                    strong { "{details.creators.join(\", \")}" }
+                                }
+                            }
+                            if !details.networks.is_empty() {
+                                div {
+                                    span { class: "cue-page-sub",
+                                        if parsed_kind == TitleKind::Tv { "Broadcasting company:" } else { "Studio:" }
+                                    }
+                                    div { class: "cue-company-list",
+                                        for company in &details.networks {
+                                            {
+                                                let cname = company.name.clone();
+                                                let logo = tmdb_image_url("w92", company.logo_path.as_deref());
+                                                rsx! {
+                                                    div { key: "net-{cname}", class: "cue-provider-chip",
+                                                        if let Some(url) = logo {
+                                                            img {
+                                                                src: "{url}",
+                                                                alt: "{cname}",
+                                                                class: "cue-provider-logo",
+                                                                loading: "lazy",
+                                                            }
+                                                        }
+                                                        span { "{cname}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Main actors
+                if !details.cast.is_empty() {
+                    section {
+                        h2 { class: "cue-section-heading", style: "margin-top: 0;", "Main actors" }
+                        div { class: "cue-guest-strip",
+                            for actor in &details.cast {
+                                {
+                                    let aname = actor.name.clone();
+                                    let achar = actor.character.clone();
+                                    let photo = tmdb_image_url("w185", actor.profile_path.as_deref());
+                                    let initials = actor_initials(&aname);
+                                    rsx! {
+                                        div { key: "cast-{aname}", class: "cue-guest-card",
+                                            div { class: "cue-guest-avatar",
+                                                if let Some(url) = photo {
+                                                    img { src: "{url}", alt: "{aname}", loading: "lazy" }
+                                                } else {
+                                                    "{initials}"
+                                                }
+                                            }
+                                            div { class: "cue-guest-name", "{aname}" }
+                                            if let Some(role) = achar {
+                                                div { class: "cue-guest-char", "{role}" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -410,5 +694,67 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cue_core::WatchProvider;
+
+    #[test]
+    fn imdb_url_validates_tt_ids() {
+        assert_eq!(
+            imdb_url("tt11280740").as_deref(),
+            Some("https://www.imdb.com/title/tt11280740/")
+        );
+        assert_eq!(imdb_url(""), None);
+        assert_eq!(imdb_url("nm12345"), None);
+        assert_eq!(imdb_url("ttabc"), None);
+    }
+
+    #[test]
+    fn select_watch_providers_prefers_region_then_us_then_first() {
+        let mut map = BTreeMap::new();
+        map.insert(
+            "US".to_string(),
+            RegionWatchProviders {
+                link: None,
+                stream: vec![WatchProvider {
+                    name: "Netflix US".to_string(),
+                    logo_path: None,
+                }],
+                rent: Vec::new(),
+                buy: Vec::new(),
+            },
+        );
+        map.insert(
+            "GB".to_string(),
+            RegionWatchProviders {
+                link: None,
+                stream: vec![WatchProvider {
+                    name: "BBC iPlayer".to_string(),
+                    logo_path: None,
+                }],
+                rent: Vec::new(),
+                buy: Vec::new(),
+            },
+        );
+
+        assert_eq!(
+            select_watch_providers(&map, "gb").map(|(r, _)| r),
+            Some("GB")
+        );
+        assert_eq!(
+            select_watch_providers(&map, "lk").map(|(r, _)| r),
+            Some("US")
+        );
+
+        map.remove("US");
+        assert_eq!(
+            select_watch_providers(&map, "lk").map(|(r, _)| r),
+            Some("GB")
+        );
+        assert_eq!(select_watch_providers(&BTreeMap::new(), "US"), None);
     }
 }
