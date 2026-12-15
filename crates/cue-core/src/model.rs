@@ -195,6 +195,18 @@ impl EpisodeMood {
             Self::Meh => "Meh",
         }
     }
+
+    /// Expressive emoji shown alongside [`Self::label`].
+    pub const fn emoji(self) -> &'static str {
+        match self {
+            Self::LovedIt => "😍",
+            Self::Shocked => "😱",
+            Self::Funny => "😂",
+            Self::Emotional => "😢",
+            Self::Tense => "😬",
+            Self::Meh => "😐",
+        }
+    }
 }
 
 /// User-owned personal rating (1..=5), mood tag, and note for a single episode.
@@ -479,6 +491,12 @@ mod tests {
             updated_at: utc_ts(1_765_800_000),
         };
         assert!(empty.is_empty());
+
+        for mood in EpisodeMood::ALL {
+            assert!(!mood.emoji().is_empty());
+            assert!(!mood.label().is_empty());
+        }
+        assert_eq!(EpisodeMood::LovedIt.emoji(), "😍");
     }
 
     #[test]

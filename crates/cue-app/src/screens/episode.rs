@@ -1,4 +1,4 @@
-//! Episode detail screen: still hero, spoiler shield, watch/rewatch history, 5-star rating
+//! Episode detail screen: still hero, synopsis, watch/rewatch history, 5-star rating
 //! (revealing TMDB community rating only after user submission), mood tags, notes, credits, and
 //! guest stars.
 
@@ -16,11 +16,6 @@ use crate::tint::fallback_tint_for_id;
 /// Returns `true` only after the user has submitted a personal rating for this episode.
 pub const fn should_show_tmdb_rating(saved_user_rating: Option<u8>) -> bool {
     saved_user_rating.is_some()
-}
-
-/// Returns `true` when the still and synopsis should be blurred/hidden behind a spoiler shield.
-pub const fn is_spoiler_hidden(is_watched: bool, spoiler_revealed: bool) -> bool {
-    !is_watched && !spoiler_revealed
 }
 
 /// Formats `tmdb_rating_tenths` (`84` -> `"8.4 / 10"`).
@@ -127,14 +122,12 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
     let mut hydrated_key = use_signal(|| None::<EpisodeKey>);
 
     let mut active_draft_key = use_signal(|| None::<EpisodeKey>);
-    let mut spoiler_revealed = use_signal(|| false);
     let mut draft_rating = use_signal(|| None::<u8>);
     let mut draft_note = use_signal(String::new);
 
     let feedback_opt = state.episode_feedback.read().get(&ep_key).cloned();
     if *active_draft_key.peek() != Some(ep_key) {
         active_draft_key.set(Some(ep_key));
-        spoiler_revealed.set(false);
         draft_rating.set(feedback_opt.as_ref().and_then(|f| f.rating));
         draft_note.set(
             feedback_opt
@@ -206,7 +199,6 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
         .collect();
     watches_for_ep.sort_by_key(|w| w.watched_at);
     let is_watched = !watches_for_ep.is_empty();
-    let hide_spoilers = is_spoiler_hidden(is_watched, *spoiler_revealed.read());
 
     let ep_name = ep_opt
         .as_ref()
@@ -285,7 +277,7 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                     img {
                         src: "{url}",
                         alt: "{ep_name} episode still",
-                        class: if hide_spoilers { "cue-ep-still-img is-blurred" } else { "cue-ep-still-img" },
+                        class: "cue-ep-still-img",
                         loading: "lazy",
                     }
                 } else {
@@ -351,20 +343,10 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
             }
         }
 
-        // Episode description with spoiler shield for unwatched episodes
+        // Episode description (always visible before and after watching)
         section { class: "cue-ep-section",
             h2 { class: "cue-section-heading", "Synopsis" }
-            if hide_spoilers {
-                div { class: "cue-card-box cue-ep-spoiler-card",
-                    span { class: "cue-page-sub", "Synopsis hidden until you watch this episode." }
-                    button {
-                        r#type: "button",
-                        class: "cue-btn cue-btn-sm",
-                        onclick: move |_| spoiler_revealed.set(true),
-                        "Show synopsis"
-                    }
-                }
-            } else if let Some(text) = overview_text {
+            if let Some(text) = overview_text {
                 p { class: "cue-ep-overview", "{text}" }
             } else {
                 p { class: "cue-page-sub", "No synopsis available yet." }
@@ -476,7 +458,7 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                                     let next_mood = if is_selected { None } else { Some(mood) };
                                     state.save_episode_feedback(ep_key, saved_rating, next_mood, note_val.clone());
                                 },
-                                "{mood.label()}"
+                                "{mood.emoji()} {mood.label()}"
                             }
                         }
                     }
@@ -637,14 +619,6 @@ mod tests {
         for rating in 1..=5 {
             assert!(should_show_tmdb_rating(Some(rating)));
         }
-    }
-
-    #[test]
-    fn spoiler_shield_hides_unwatched_until_revealed_or_watched() {
-        assert!(is_spoiler_hidden(false, false));
-        assert!(!is_spoiler_hidden(false, true));
-        assert!(!is_spoiler_hidden(true, false));
-        assert!(!is_spoiler_hidden(true, true));
     }
 
     #[test]
