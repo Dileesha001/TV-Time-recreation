@@ -1031,6 +1031,40 @@ p {{
     text-align: right;
 }}
 
+.cue-series-end-card {{
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}}
+
+.cue-series-end-title {{
+    font-family: var(--font-display);
+    font-size: var(--fs-26);
+    line-height: 1.2;
+    color: var(--text);
+}}
+
+.cue-release-pill {{
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--seen);
+    color: var(--seen);
+    font-size: var(--fs-12);
+    font-weight: 700;
+}}
+
+.cue-next-cta {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-color: var(--accent);
+}}
+
 @media (prefers-reduced-motion: reduce) {{
     .cue-ep-still-img {{
         transition: none;

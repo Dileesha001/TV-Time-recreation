@@ -1,17 +1,17 @@
 //! Reactive application state, local-first actions, background hydration, and 5-second Undo.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use dioxus::prelude::*;
 
 use cue_core::{
     Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, Settings, Store, StoreResult,
     ThemePreference, Title, TitleId, TitleKind, TrackedTitle, TrackingState, WatchChangeSet,
-    WatchedEpisode, mark_movie, mark_season, mark_show, mark_up_to, rewatch_episode,
+    WatchedEpisode, has_aired, mark_movie, mark_season, mark_show, mark_up_to, rewatch_episode,
     undo_watch_change, unmark_episode, unmark_movie,
 };
-use cue_tmdb::{map_movie_details, map_season_episodes, map_tv_details};
+use cue_tmdb::{map_episode, map_movie_details, map_season_episodes, map_tv_details};
 
 use crate::api::{ApiClient, ApiClientError, tmdb_image_url};
 use crate::clock::{local_today, now_utc};
@@ -21,7 +21,10 @@ use crate::tint::fallback_tint_for_id;
 /// Reversible change stored in the 5-second Undo bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoAction {
-    Watch(WatchChangeSet),
+    Watch {
+        changes: WatchChangeSet,
+        previous_tracked: Option<(TitleId, Option<TrackedTitle>)>,
+    },
     RestoreTracked {
         tracked: TrackedTitle,
         watched: Vec<WatchedEpisode>,
@@ -62,6 +65,103 @@ pub async fn toggle_episode_with_up_to<S: Store>(
     } else {
         mark_up_to(store, key, now).await
     }
+}
+
+/// Computes automatic tracking-state transitions after watch history changes.
+///
+/// - Watching an episode of a `Planned` (or untracked) title transitions it to `Watching`.
+/// - Watching the final episode of an ended TV series (or watching a movie) transitions it to
+///   `Completed` ("Done").
+/// - Unwatching from `Completed` returns the title to `Watching`.
+pub fn resolve_auto_tracking_state(
+    title: &Title,
+    current: Option<TrackingState>,
+    episodes: &[Episode],
+    watched: &[WatchedEpisode],
+    today: NaiveDate,
+) -> Option<TrackingState> {
+    let title_id = title.id();
+    let has_any_watch = watched.iter().any(|w| w.title_id == title_id);
+
+    if title.kind == TitleKind::Movie {
+        return if has_any_watch {
+            (current != Some(TrackingState::Completed)).then_some(TrackingState::Completed)
+        } else if current == Some(TrackingState::Completed) {
+            Some(TrackingState::Watching)
+        } else {
+            None
+        };
+    }
+
+    let mut non_special: Vec<&Episode> = episodes
+        .iter()
+        .filter(|ep| ep.title_id == title_id && !ep.is_special())
+        .collect();
+    non_special.sort_by_key(|ep| (ep.season, ep.number));
+    non_special.dedup_by_key(|ep| (ep.season, ep.number));
+
+    let watched_non_special: BTreeSet<(u32, u32)> = watched
+        .iter()
+        .filter(|w| w.title_id == title_id && w.season > 0)
+        .map(|w| (w.season, w.number))
+        .collect();
+
+    let all_non_special_watched = !non_special.is_empty()
+        && non_special
+            .iter()
+            .all(|ep| watched_non_special.contains(&(ep.season, ep.number)));
+    let has_unreleased_next = non_special.iter().any(|ep| !has_aired(ep.air_date, today));
+
+    if all_non_special_watched && title.status.is_ended() {
+        (current != Some(TrackingState::Completed)).then_some(TrackingState::Completed)
+    } else if has_any_watch {
+        if current.is_none()
+            || current == Some(TrackingState::Planned)
+            || (current == Some(TrackingState::Completed)
+                && (!all_non_special_watched || !title.status.is_ended() || has_unreleased_next))
+        {
+            Some(TrackingState::Watching)
+        } else {
+            None
+        }
+    } else if current == Some(TrackingState::Completed) {
+        Some(TrackingState::Watching)
+    } else {
+        None
+    }
+}
+
+/// Synchronizes persisted [`TrackedTitle`] state in `store` based on current title/episodes/watched
+/// state. Returns `Some((previous_tracked, updated_tracked))` if the status changed.
+pub async fn sync_auto_tracking_state_in_store<S: Store>(
+    store: &S,
+    title_id: TitleId,
+    today: NaiveDate,
+    now: DateTime<Utc>,
+) -> StoreResult<Option<(Option<TrackedTitle>, TrackedTitle)>> {
+    let Some(title) = store.get_title(title_id).await? else {
+        return Ok(None);
+    };
+    let previous = store.get_tracked_title(title_id).await?;
+    let current_state = previous.as_ref().map(|t| t.state);
+    let episodes = if title.kind == TitleKind::Tv {
+        store.list_episodes(title_id).await?
+    } else {
+        Vec::new()
+    };
+    let watched = store.list_watched_episodes(Some(title_id)).await?;
+
+    let Some(next_state) =
+        resolve_auto_tracking_state(&title, current_state, &episodes, &watched, today)
+    else {
+        return Ok(None);
+    };
+    if current_state == Some(next_state) {
+        return Ok(None);
+    }
+
+    let (prev, updated) = persist_status_change(store, title_id, next_state, now).await?;
+    Ok(Some((prev, updated)))
 }
 
 /// Persists a tracking status update and returns the previous record for Undo.
@@ -386,36 +486,31 @@ impl AppState {
     }
 
     /// Marks all non-special episodes up to and including `key` watched (or unmarks `key` if already watched)
-    /// immediately, writing locally first and offering 5-second Undo.
+    /// immediately, auto-updating `Planned -> Watching -> Done` and offering 5-second Undo.
     pub fn toggle_episode(&mut self, key: EpisodeKey) {
         let already_watched = self.watched.peek().iter().any(|w| w.episode_key() == key);
-        let needs_tracking = !already_watched
-            && !self.tracked.peek().contains_key(&key.title_id)
-            && self.titles.peek().contains_key(&key.title_id);
         let store = self.store.read().clone();
         let mut state = *self;
+        let today = local_today();
         let now = now_utc();
 
-        if needs_tracking {
-            let tracked_record = TrackedTitle {
-                title_id: key.title_id,
-                state: TrackingState::Watching,
-                added_at: now,
-                rating: None,
-                note: None,
-            };
-            state.tracked.write().insert(key.title_id, tracked_record);
-        }
-
         spawn(async move {
-            if needs_tracking {
-                let _ =
-                    persist_status_change(&store, key.title_id, TrackingState::Watching, now).await;
-            }
             match toggle_episode_with_up_to(&store, key, already_watched, now).await {
                 Ok(changes) if !changes.is_empty() => {
                     let added_count = changes.added.len();
                     state.apply_watch_change_to_signal(&changes);
+
+                    let previous_tracked =
+                        match sync_auto_tracking_state_in_store(&store, key.title_id, today, now)
+                            .await
+                        {
+                            Ok(Some((prev, updated))) => {
+                                state.tracked.write().insert(key.title_id, updated);
+                                Some((key.title_id, prev))
+                            }
+                            _ => None,
+                        };
+
                     let label = if already_watched {
                         "Unmarked watched.".to_string()
                     } else if added_count == 1 {
@@ -423,7 +518,13 @@ impl AppState {
                     } else {
                         format!("Marked {added_count} episodes watched.")
                     };
-                    state.show_undo(label, UndoAction::Watch(changes));
+                    state.show_undo(
+                        label,
+                        UndoAction::Watch {
+                            changes,
+                            previous_tracked,
+                        },
+                    );
                 }
                 Ok(_) => {}
                 Err(err) => {
@@ -445,7 +546,13 @@ impl AppState {
             match rewatch_episode(&store, key, now).await {
                 Ok(changes) if !changes.is_empty() => {
                     state.apply_watch_change_to_signal(&changes);
-                    state.show_undo("Logged rewatch.", UndoAction::Watch(changes));
+                    state.show_undo(
+                        "Logged rewatch.",
+                        UndoAction::Watch {
+                            changes,
+                            previous_tracked: None,
+                        },
+                    );
                 }
                 Ok(_) => {}
                 Err(err) => {
@@ -453,6 +560,36 @@ impl AppState {
                         .last_error
                         .set(Some(format!("Couldn’t save rewatch ({err}).")));
                 }
+            }
+        });
+    }
+
+    /// Saves or clears the user's overall 1..=5 star rating for a series or movie (`TrackedTitle.rating`).
+    pub fn set_title_rating(&mut self, title_id: TitleId, rating: Option<u8>) {
+        let clamped = rating.map(|r| r.clamp(1, 5));
+        let now = now_utc();
+        let mut record = self
+            .tracked
+            .peek()
+            .get(&title_id)
+            .cloned()
+            .unwrap_or(TrackedTitle {
+                title_id,
+                state: TrackingState::Completed,
+                added_at: now,
+                rating: None,
+                note: None,
+            });
+        record.rating = clamped;
+        self.tracked.write().insert(title_id, record.clone());
+
+        let store = self.store.read().clone();
+        let mut state = *self;
+        spawn(async move {
+            if let Err(err) = store.put_tracked_title(record).await {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t save series rating ({err}).")));
             }
         });
     }
@@ -500,11 +637,12 @@ impl AppState {
         });
     }
 
-    /// Marks or unmarks a movie immediately with 5-second Undo.
+    /// Marks or unmarks a movie immediately, updating tracking state and offering 5-second Undo.
     pub fn toggle_movie(&mut self, title_id: TitleId) {
         let already_watched = self.watched.peek().iter().any(|w| w.title_id == title_id);
         let store = self.store.read().clone();
         let mut state = *self;
+        let today = local_today();
         let now = now_utc();
 
         spawn(async move {
@@ -516,12 +654,27 @@ impl AppState {
             match res {
                 Ok(changes) if !changes.is_empty() => {
                     state.apply_watch_change_to_signal(&changes);
+                    let previous_tracked =
+                        match sync_auto_tracking_state_in_store(&store, title_id, today, now).await
+                        {
+                            Ok(Some((prev, updated))) => {
+                                state.tracked.write().insert(title_id, updated);
+                                Some((title_id, prev))
+                            }
+                            _ => None,
+                        };
                     let label = if already_watched {
                         "Unmarked watched."
                     } else {
                         "Marked watched."
                     };
-                    state.show_undo(label, UndoAction::Watch(changes));
+                    state.show_undo(
+                        label,
+                        UndoAction::Watch {
+                            changes,
+                            previous_tracked,
+                        },
+                    );
                 }
                 Ok(_) => {}
                 Err(err) => {
@@ -546,9 +699,20 @@ impl AppState {
             {
                 let count = changes.added.len();
                 state.apply_watch_change_to_signal(&changes);
+                let previous_tracked =
+                    match sync_auto_tracking_state_in_store(&store, title_id, today, now).await {
+                        Ok(Some((prev, updated))) => {
+                            state.tracked.write().insert(title_id, updated);
+                            Some((title_id, prev))
+                        }
+                        _ => None,
+                    };
                 state.show_undo(
                     format!("Marked {count} episodes watched."),
-                    UndoAction::Watch(changes),
+                    UndoAction::Watch {
+                        changes,
+                        previous_tracked,
+                    },
                 );
             }
         });
@@ -567,9 +731,20 @@ impl AppState {
             {
                 let count = changes.added.len();
                 state.apply_watch_change_to_signal(&changes);
+                let previous_tracked =
+                    match sync_auto_tracking_state_in_store(&store, title_id, today, now).await {
+                        Ok(Some((prev, updated))) => {
+                            state.tracked.write().insert(title_id, updated);
+                            Some((title_id, prev))
+                        }
+                        _ => None,
+                    };
                 state.show_undo(
                     format!("Marked {count} episodes watched."),
-                    UndoAction::Watch(changes),
+                    UndoAction::Watch {
+                        changes,
+                        previous_tracked,
+                    },
                 );
             }
         });
@@ -586,13 +761,30 @@ impl AppState {
 
         spawn(async move {
             match banner.action {
-                UndoAction::Watch(changes) => {
+                UndoAction::Watch {
+                    changes,
+                    previous_tracked,
+                } => {
                     if undo_watch_change(&store, &changes).await.is_ok() {
                         let reverse = WatchChangeSet {
                             added: changes.removed,
                             removed: changes.added,
                         };
                         state.apply_watch_change_to_signal(&reverse);
+                        if let Some((tid, prev)) = previous_tracked
+                            && revert_tracked_record(&store, tid, prev.clone())
+                                .await
+                                .is_ok()
+                        {
+                            match prev {
+                                Some(rec) => {
+                                    state.tracked.write().insert(tid, rec);
+                                }
+                                None => {
+                                    state.tracked.write().remove(&tid);
+                                }
+                            }
+                        }
                     }
                 }
                 UndoAction::RestoreTracked { tracked, watched } => {
@@ -725,6 +917,16 @@ impl AppState {
                         {
                             all_episodes.extend(eps);
                         }
+                    }
+
+                    if let Some(ref next_ep) = details.next_episode_to_air
+                        && let Ok(mapped_next) =
+                            map_episode(next_ep, id.tmdb_id, next_ep.season_number)
+                        && !all_episodes.iter().any(|ep| {
+                            (ep.season, ep.number) == (mapped_next.season, mapped_next.number)
+                        })
+                    {
+                        all_episodes.push(mapped_next);
                     }
 
                     let _ = store.put_title(title.clone()).await;
@@ -1008,6 +1210,174 @@ mod tests {
                 .expect("mark special");
             assert_eq!(special_change.added.len(), 1);
             assert_eq!(special_change.added[0].season, 0);
+        });
+    }
+
+    #[test]
+    fn auto_status_transitions_planned_to_watching_and_done_on_final_episode() {
+        use cue_core::TitleStatus;
+
+        block_on(async {
+            let store = KeyedStore::new(SimKvDb::new());
+            let ended_id = TitleId::tv(100);
+            let ongoing_id = TitleId::tv(200);
+            let movie_id = TitleId::movie(300);
+            let today = NaiveDate::from_ymd_opt(2026, 12, 15).expect("valid date");
+            let now = DateTime::from_timestamp(1_765_800_000, 0).expect("valid ts");
+
+            store
+                .put_title(Title {
+                    tmdb_id: 100,
+                    kind: TitleKind::Tv,
+                    name: "Mini Show".to_string(),
+                    poster_path: None,
+                    status: TitleStatus::Ended,
+                    first_air_date: NaiveDate::from_ymd_opt(2024, 1, 1),
+                    tint: None,
+                })
+                .await
+                .unwrap();
+            let mk_ep = |title_id: TitleId, season: u32, number: u32, air_date| Episode {
+                title_id,
+                season,
+                number,
+                name: format!("E{number}"),
+                air_date,
+                runtime: Some(45),
+                overview: None,
+                still_path: None,
+                episode_type: None,
+                tmdb_rating_tenths: None,
+                tmdb_vote_count: None,
+                crew: Vec::new(),
+                guest_stars: Vec::new(),
+            };
+            store
+                .put_episodes(vec![
+                    mk_ep(ended_id, 1, 1, NaiveDate::from_ymd_opt(2024, 1, 1)),
+                    mk_ep(ended_id, 1, 2, NaiveDate::from_ymd_opt(2024, 1, 8)),
+                ])
+                .await
+                .unwrap();
+            store
+                .put_tracked_title(TrackedTitle {
+                    title_id: ended_id,
+                    state: TrackingState::Planned,
+                    added_at: now,
+                    rating: None,
+                    note: None,
+                })
+                .await
+                .unwrap();
+
+            // Watching E01 moves Planned -> Watching.
+            let e1 = EpisodeKey {
+                title_id: ended_id,
+                season: 1,
+                number: 1,
+            };
+            toggle_episode_with_up_to(&store, e1, false, now)
+                .await
+                .unwrap();
+            let tr1 = sync_auto_tracking_state_in_store(&store, ended_id, today, now)
+                .await
+                .unwrap()
+                .expect("Planned -> Watching");
+            assert_eq!(tr1.0.map(|t| t.state), Some(TrackingState::Planned));
+            assert_eq!(tr1.1.state, TrackingState::Watching);
+
+            // Watching final episode E02 moves Watching -> Completed (Done).
+            let e2 = EpisodeKey {
+                title_id: ended_id,
+                season: 1,
+                number: 2,
+            };
+            toggle_episode_with_up_to(&store, e2, false, now)
+                .await
+                .unwrap();
+            let tr2 = sync_auto_tracking_state_in_store(&store, ended_id, today, now)
+                .await
+                .unwrap()
+                .expect("Watching -> Completed");
+            assert_eq!(tr2.1.state, TrackingState::Completed);
+
+            // Unmarking E02 moves Completed -> Watching.
+            toggle_episode_with_up_to(&store, e2, true, now)
+                .await
+                .unwrap();
+            let tr3 = sync_auto_tracking_state_in_store(&store, ended_id, today, now)
+                .await
+                .unwrap()
+                .expect("Completed -> Watching");
+            assert_eq!(tr3.1.state, TrackingState::Watching);
+
+            // Returning series stays Watching even after all currently released episodes are watched.
+            store
+                .put_title(Title {
+                    tmdb_id: 200,
+                    kind: TitleKind::Tv,
+                    name: "Ongoing Show".to_string(),
+                    poster_path: None,
+                    status: TitleStatus::ReturningSeries,
+                    first_air_date: NaiveDate::from_ymd_opt(2025, 1, 1),
+                    tint: None,
+                })
+                .await
+                .unwrap();
+            store
+                .put_episodes(vec![
+                    mk_ep(ongoing_id, 1, 1, NaiveDate::from_ymd_opt(2025, 1, 1)),
+                    mk_ep(ongoing_id, 2, 1, NaiveDate::from_ymd_opt(2027, 2, 1)),
+                ])
+                .await
+                .unwrap();
+            store
+                .put_tracked_title(TrackedTitle {
+                    title_id: ongoing_id,
+                    state: TrackingState::Planned,
+                    added_at: now,
+                    rating: None,
+                    note: None,
+                })
+                .await
+                .unwrap();
+            toggle_episode_with_up_to(
+                &store,
+                EpisodeKey {
+                    title_id: ongoing_id,
+                    season: 1,
+                    number: 1,
+                },
+                false,
+                now,
+            )
+            .await
+            .unwrap();
+            let ongoing_tr = sync_auto_tracking_state_in_store(&store, ongoing_id, today, now)
+                .await
+                .unwrap()
+                .expect("Planned -> Watching");
+            assert_eq!(ongoing_tr.1.state, TrackingState::Watching);
+
+            // Movie transitions to Completed when watched.
+            store
+                .put_title(Title {
+                    tmdb_id: 300,
+                    kind: TitleKind::Movie,
+                    name: "Film".to_string(),
+                    poster_path: None,
+                    status: TitleStatus::Released,
+                    first_air_date: NaiveDate::from_ymd_opt(2024, 5, 1),
+                    tint: None,
+                })
+                .await
+                .unwrap();
+            mark_movie(&store, movie_id, now).await.unwrap();
+            let mov_tr = sync_auto_tracking_state_in_store(&store, movie_id, today, now)
+                .await
+                .unwrap()
+                .expect("Movie -> Completed");
+            assert_eq!(mov_tr.1.state, TrackingState::Completed);
         });
     }
 }

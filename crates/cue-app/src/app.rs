@@ -20,6 +20,7 @@ mod route_def {
     use crate::screens::episode::EpisodeDetailScreen as EpisodeDetail;
     use crate::screens::library::LibraryScreen as Library;
     use crate::screens::search::SearchScreen as Search;
+    use crate::screens::series_end::SeriesEndScreen as SeriesEnd;
     use crate::screens::title::TitleDetailScreen as TitleDetail;
     use crate::screens::up_next::UpNextScreen as UpNext;
     use crate::screens::you::YouScreen as You;
@@ -42,6 +43,8 @@ mod route_def {
         TitleDetail { kind: String, id: u64 },
         #[route("/title/tv/:id/s/:season/e/:episode")]
         EpisodeDetail { id: u64, season: u32, episode: u32 },
+        #[route("/title/tv/:id/status")]
+        SeriesEnd { id: u64 },
         #[route("/about")]
         About {},
         #[end_layout]

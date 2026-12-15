@@ -4,12 +4,14 @@
 
 use dioxus::prelude::*;
 
-use cue_core::{Episode, EpisodeKey, EpisodeMood, TitleId};
+use cue_core::{Episode, EpisodeKey, EpisodeMood, TitleId, has_aired};
 
 use crate::api::tmdb_image_url;
 use crate::app::Route;
+use crate::clock::local_today;
 use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
+use crate::screens::series_end::{SeriesOutcome, evaluate_series_outcome};
 use crate::state::AppState;
 use crate::tint::fallback_tint_for_id;
 
@@ -40,12 +42,19 @@ pub fn episode_type_badge(season: u32, episode_type: Option<&str>) -> Option<&'s
 pub type EpisodeRef = (u32, u32, String);
 
 /// Resolves `(prev, next)` episodes around `(season, number)` from `episodes` sorted by `(season, number)`.
+///
+/// Regular episodes (`season > 0`) navigate across regular episodes, and specials (`season == 0`)
+/// navigate across specials.
 pub fn adjacent_episodes(
     episodes: &[Episode],
     season: u32,
     number: u32,
 ) -> (Option<EpisodeRef>, Option<EpisodeRef>) {
-    let mut sorted: Vec<&Episode> = episodes.iter().collect();
+    let want_specials = season == 0;
+    let mut sorted: Vec<&Episode> = episodes
+        .iter()
+        .filter(|e| (e.season == 0) == want_specials)
+        .collect();
     sorted.sort_by_key(|e| (e.season, e.number));
     sorted.dedup_by_key(|e| (e.season, e.number));
 
@@ -228,7 +237,26 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
     let selected_draft_rating = *draft_rating.read();
     let current_note_val = draft_note.read().clone();
 
+    let today = local_today();
     let (prev_ep, next_ep) = adjacent_episodes(&episodes_for_show, season, episode);
+    let next_ep_full = next_ep.as_ref().and_then(|(ns, ne, _)| {
+        episodes_for_show
+            .iter()
+            .find(|e| e.season == *ns && e.number == *ne)
+    });
+    let has_aired_next_episode = next_ep_full.is_some_and(|e| has_aired(e.air_date, today));
+    let show_series_end_next = season > 0 && !has_aired_next_episode && ep_opt.is_some();
+    let series_outcome = if show_series_end_next {
+        title_opt
+            .as_ref()
+            .map(|t| evaluate_series_outcome(t, &episodes_for_show, today))
+            .unwrap_or(SeriesOutcome::Upcoming {
+                next_episode: next_ep_full.cloned(),
+                release_date: next_ep_full.and_then(|e| e.air_date),
+            })
+    } else {
+        SeriesOutcome::Ended
+    };
     let err_banner = refresh_error.read().clone();
 
     let watch_summary = if let Some(first_watch) = watches_for_ep.first() {
@@ -340,6 +368,41 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
             }
             if is_watched {
                 p { class: "cue-page-sub cue-num", "{watch_summary}" }
+            }
+            if is_watched && show_series_end_next {
+                div { class: "cue-card-box cue-next-cta", style: "margin-top: 12px;",
+                    match &series_outcome {
+                        SeriesOutcome::Ended => rsx! {
+                            div {
+                                div { style: "font-weight: 700;", "Thank you for watching!" }
+                                p { class: "cue-page-sub", "The series {show_name} has ended here." }
+                            }
+                            Link {
+                                to: Route::SeriesEnd { id },
+                                class: "cue-btn cue-btn-accent cue-btn-sm",
+                                "Continue & rate series →"
+                            }
+                        },
+                        SeriesOutcome::Upcoming {
+                            release_date, ..
+                        } => {
+                            let release_line = release_date
+                                .map(|d| format!("Next episode releases on {d}."))
+                                .unwrap_or_else(|| "Next season / episode release date: TBA.".to_string());
+                            rsx! {
+                                div {
+                                    div { style: "font-weight: 700;", "You’ve reached the latest episode" }
+                                    p { class: "cue-page-sub cue-num", "{release_line}" }
+                                }
+                                Link {
+                                    to: Route::SeriesEnd { id },
+                                    class: "cue-btn cue-btn-accent cue-btn-sm",
+                                    "See release date & Add to Planned →"
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -554,7 +617,7 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
         }
 
         // Previous / Next episode navigation
-        if prev_ep.is_some() || next_ep.is_some() {
+        if prev_ep.is_some() || has_aired_next_episode || show_series_end_next {
             nav { class: "cue-ep-nav-bar", aria_label: "Episode navigation",
                 if let Some((ps, pe, pname)) = prev_ep {
                     Link {
@@ -570,7 +633,9 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                 } else {
                     div {}
                 }
-                if let Some((ns, ne, nname)) = next_ep {
+                if has_aired_next_episode
+                    && let Some((ns, ne, nname)) = next_ep
+                {
                     Link {
                         to: Route::EpisodeDetail {
                             id,
@@ -580,6 +645,37 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                         class: "cue-ep-nav-btn is-right",
                         span { class: "cue-page-sub cue-num", "S{ns:02}E{ne:02} · Next →" }
                         strong { "{nname}" }
+                    }
+                } else if show_series_end_next {
+                    match &series_outcome {
+                        SeriesOutcome::Ended => rsx! {
+                            Link {
+                                to: Route::SeriesEnd { id },
+                                class: "cue-ep-nav-btn is-right",
+                                span { class: "cue-page-sub", "Series ended · Next →" }
+                                strong { "Rate {show_name}" }
+                            }
+                        },
+                        SeriesOutcome::Upcoming {
+                            release_date: Some(d), ..
+                        } => rsx! {
+                            Link {
+                                to: Route::SeriesEnd { id },
+                                class: "cue-ep-nav-btn is-right",
+                                span { class: "cue-page-sub cue-num", "Releases {d} · Next →" }
+                                strong { "Add to Planned" }
+                            }
+                        },
+                        SeriesOutcome::Upcoming {
+                            release_date: None, ..
+                        } => rsx! {
+                            Link {
+                                to: Route::SeriesEnd { id },
+                                class: "cue-ep-nav-btn is-right",
+                                span { class: "cue-page-sub", "Coming soon · Next →" }
+                                strong { "Add to Planned" }
+                            }
+                        },
                     }
                 } else {
                     div {}

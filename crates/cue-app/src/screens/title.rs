@@ -197,7 +197,12 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                     if progress.total_aired > 0 {
                         div { class: "cue-title-meta cue-num",
                             "{progress.watched} of {progress.total_aired} watched ({progress.percent}%)"
+                            if let Some(r) = tracked_opt.as_ref().and_then(|t| t.rating) {
+                                " · ★ {r}/5"
+                            }
                         }
+                    } else if let Some(r) = tracked_opt.as_ref().and_then(|t| t.rating) {
+                        div { class: "cue-title-meta cue-num", "Your rating: ★ {r}/5" }
                     }
                     div { class: "cue-title-controls",
                         if let Some(ref tr) = tracked_opt {
@@ -212,6 +217,13 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                                 option { value: "completed", "Done" }
                                 option { value: "paused", "Paused" }
                                 option { value: "dropped", "Dropped" }
+                            }
+                            if parsed_kind == TitleKind::Tv && (tr.state == TrackingState::Completed || (title.status.is_ended() && progress.total_aired > 0 && progress.watched >= progress.total_aired)) {
+                                Link {
+                                    to: Route::SeriesEnd { id },
+                                    class: "cue-btn cue-btn-sm",
+                                    if tr.rating.is_some() { "Update series rating" } else { "Rate series" }
+                                }
                             }
                             button {
                                 r#type: "button",
