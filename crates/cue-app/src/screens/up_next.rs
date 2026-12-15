@@ -210,6 +210,7 @@ pub fn UpNextScreen() -> Element {
 #[component]
 fn UpNextRow(row: UpNextRowData) -> Element {
     let mut state = use_context::<AppState>();
+    let nav = use_navigator();
     let mut drag_start_x = use_signal(|| None::<f64>);
     let mut drag_dx = use_signal(|| 0.0_f64);
 
@@ -236,11 +237,16 @@ fn UpNextRow(row: UpNextRowData) -> Element {
         .unwrap_or(0);
 
     let ep_key_opt = row.episode.as_ref().map(|e| e.key());
+    let finishes_tv_series =
+        ep_key_opt.is_some() && row.total_aired > 0 && row.watched_aired + 1 >= row.total_aired;
     let title_name = row.title.name.clone();
 
     let mut trigger_mark = move || {
         if let Some(key) = ep_key_opt {
             state.toggle_episode(key);
+            if finishes_tv_series {
+                nav.push(Route::SeriesEnd { id });
+            }
         } else {
             state.toggle_movie(title_id);
         }

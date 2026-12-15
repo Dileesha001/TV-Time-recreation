@@ -2,6 +2,8 @@
 //! series has ended (showing the series name and overall 5-star series rating), or shows the next
 //! unreleased episode/season release date with an "Add to Planned" action.
 
+use std::collections::BTreeSet;
+
 use chrono::NaiveDate;
 use dioxus::prelude::*;
 
@@ -71,6 +73,51 @@ pub fn format_release_countdown(release_date: NaiveDate, today: NaiveDate) -> St
         Some(d) => format!("In {d} days"),
         None => "Release date TBA".to_string(),
     }
+}
+
+/// Returns `true` when marking `(season, number)` finishes all currently released non-special
+/// episodes of the series (no later non-special episode has aired on or before `today`).
+pub fn is_final_aired_episode(
+    episodes: &[Episode],
+    season: u32,
+    number: u32,
+    today: NaiveDate,
+) -> bool {
+    if season == 0 {
+        return false;
+    }
+    let has_non_special = episodes.iter().any(|e| !e.is_special());
+    if !has_non_special {
+        return false;
+    }
+    !episodes.iter().any(|e| {
+        !e.is_special() && (e.season, e.number) > (season, number) && has_aired(e.air_date, today)
+    })
+}
+
+/// Returns `true` when marking `season` watched finishes all remaining aired non-special
+/// episodes of the series.
+pub fn season_finishes_aired_episodes(
+    episodes: &[Episode],
+    watched: &BTreeSet<(u32, u32)>,
+    season: u32,
+    today: NaiveDate,
+) -> bool {
+    if season == 0 {
+        return false;
+    }
+    let season_has_unwatched_aired = episodes.iter().any(|e| {
+        e.season == season
+            && has_aired(e.air_date, today)
+            && !watched.contains(&(e.season, e.number))
+    });
+    if !season_has_unwatched_aired {
+        return false;
+    }
+    episodes
+        .iter()
+        .filter(|e| !e.is_special() && e.season != season && has_aired(e.air_date, today))
+        .all(|e| watched.contains(&(e.season, e.number)))
 }
 
 #[component]
@@ -438,5 +485,41 @@ mod tests {
             format_release_countdown(NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(), today),
             "In 5 days"
         );
+    }
+
+    #[test]
+    fn final_aired_episode_and_season_completion_helpers_work() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 15).expect("valid date");
+        let eps = vec![
+            ep(0, 1, NaiveDate::from_ymd_opt(2024, 1, 1)),
+            ep(1, 1, NaiveDate::from_ymd_opt(2024, 1, 1)),
+            ep(1, 2, NaiveDate::from_ymd_opt(2024, 1, 8)),
+            ep(2, 1, NaiveDate::from_ymd_opt(2027, 3, 1)),
+        ];
+
+        assert!(!is_final_aired_episode(&eps, 0, 1, today));
+        assert!(!is_final_aired_episode(&eps, 1, 1, today));
+        assert!(is_final_aired_episode(&eps, 1, 2, today));
+
+        let mut watched = BTreeSet::new();
+        assert!(season_finishes_aired_episodes(&eps, &watched, 1, today));
+
+        let multi_aired = vec![
+            ep(1, 1, NaiveDate::from_ymd_opt(2024, 1, 1)),
+            ep(2, 1, NaiveDate::from_ymd_opt(2025, 1, 1)),
+        ];
+        assert!(!season_finishes_aired_episodes(
+            &multi_aired,
+            &watched,
+            1,
+            today
+        ));
+        watched.insert((1, 1));
+        assert!(season_finishes_aired_episodes(
+            &multi_aired,
+            &watched,
+            2,
+            today
+        ));
     }
 }

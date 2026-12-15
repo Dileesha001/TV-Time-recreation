@@ -11,6 +11,7 @@ use crate::clock::local_today;
 use crate::components::poster::Poster;
 use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
+use crate::screens::series_end::{is_final_aired_episode, season_finishes_aired_episodes};
 use crate::state::AppState;
 use crate::tint::fallback_tint_for_id;
 
@@ -58,6 +59,7 @@ fn tracking_to_str(state: TrackingState) -> &'static str {
 #[component]
 pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
     let mut state = use_context::<AppState>();
+    let nav = use_navigator();
     let Some(parsed_kind) = parse_kind(&kind) else {
         return rsx! {
             div { class: "cue-notice", role: "alert",
@@ -139,7 +141,8 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
         TitleKind::Tv => "TV",
         TitleKind::Movie => "Movie",
     };
-    let progress = calculate_title_progress(&title, &episodes, &watched_for_title, local_today());
+    let today = local_today();
+    let progress = calculate_title_progress(&title, &episodes, &watched_for_title, today);
 
     let mut seasons_map: BTreeMap<u32, Vec<Episode>> = BTreeMap::new();
     for ep in &episodes {
@@ -301,18 +304,39 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                 }
                 div { style: "display: flex; gap: 8px; flex-wrap: wrap;",
                     if let Some(s) = active_season {
-                        button {
-                            r#type: "button",
-                            class: "cue-btn cue-btn-sm",
-                            onclick: move |_| state.mark_season_watched(title_id, s),
-                            "Mark season"
+                        {
+                            let season_completes =
+                                season_finishes_aired_episodes(&episodes, &watched_set, s, today);
+                            rsx! {
+                                button {
+                                    r#type: "button",
+                                    class: "cue-btn cue-btn-sm",
+                                    onclick: move |_| {
+                                        state.mark_season_watched(title_id, s);
+                                        if season_completes {
+                                            nav.push(Route::SeriesEnd { id });
+                                        }
+                                    },
+                                    "Mark season"
+                                }
+                            }
                         }
                     }
-                    button {
-                        r#type: "button",
-                        class: "cue-btn cue-btn-sm",
-                        onclick: move |_| state.mark_whole_show(title_id),
-                        "Mark show"
+                    {
+                        let has_eps = !episodes.is_empty();
+                        rsx! {
+                            button {
+                                r#type: "button",
+                                class: "cue-btn cue-btn-sm",
+                                onclick: move |_| {
+                                    state.mark_whole_show(title_id);
+                                    if has_eps {
+                                        nav.push(Route::SeriesEnd { id });
+                                    }
+                                },
+                                "Mark show"
+                            }
+                        }
                     }
                 }
             }
@@ -358,10 +382,26 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                                             }
                                         }
                                     }
-                                    TickButton {
-                                        pressed: is_watched,
-                                        aria_label: format!("Mark E{ep_num:02} {ep_name} watched"),
-                                        on_tap: move |_| state.toggle_episode(ep_key),
+                                    {
+                                        let finishing_series = !is_watched
+                                            && is_final_aired_episode(
+                                                &episodes,
+                                                ep.season,
+                                                ep.number,
+                                                today,
+                                            );
+                                        rsx! {
+                                            TickButton {
+                                                pressed: is_watched,
+                                                aria_label: format!("Mark E{ep_num:02} {ep_name} watched"),
+                                                on_tap: move |_| {
+                                                    state.toggle_episode(ep_key);
+                                                    if finishing_series {
+                                                        nav.push(Route::SeriesEnd { id });
+                                                    }
+                                                },
+                                            }
+                                        }
                                     }
                                 }
                             }

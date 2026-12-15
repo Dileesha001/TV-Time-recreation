@@ -11,7 +11,7 @@ use crate::app::Route;
 use crate::clock::local_today;
 use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
-use crate::screens::series_end::{SeriesOutcome, evaluate_series_outcome};
+use crate::screens::series_end::{SeriesOutcome, evaluate_series_outcome, is_final_aired_episode};
 use crate::state::AppState;
 use crate::tint::fallback_tint_for_id;
 
@@ -119,6 +119,7 @@ fn episode_needs_hydration(ep: Option<&Episode>) -> bool {
 #[component]
 pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
     let mut state = use_context::<AppState>();
+    let nav = use_navigator();
     let title_id = TitleId::tv(id);
     let ep_key = EpisodeKey {
         title_id,
@@ -246,6 +247,8 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
     });
     let has_aired_next_episode = next_ep_full.is_some_and(|e| has_aired(e.air_date, today));
     let show_series_end_next = season > 0 && !has_aired_next_episode && ep_opt.is_some();
+    let finishing_series_now =
+        !is_watched && is_final_aired_episode(&episodes_for_show, season, episode, today);
     let series_outcome = if show_series_end_next {
         title_opt
             .as_ref()
@@ -355,7 +358,12 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                     } else {
                         "Mark watched".to_string()
                     }),
-                    on_tap: move |_| state.toggle_episode(ep_key),
+                    on_tap: move |_| {
+                        state.toggle_episode(ep_key);
+                        if finishing_series_now {
+                            nav.push(Route::SeriesEnd { id });
+                        }
+                    },
                 }
                 if is_watched {
                     button {
