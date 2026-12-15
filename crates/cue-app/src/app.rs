@@ -1,0 +1,74 @@
+//! Root Dioxus component, router, and theme host.
+
+use dioxus::prelude::*;
+
+use cue_core::ThemePreference;
+
+use crate::components::shell::AppShell;
+use crate::screens::discover::DiscoverScreen as Discover;
+use crate::screens::library::LibraryScreen as Library;
+use crate::screens::search::SearchScreen as Search;
+use crate::screens::title::TitleDetailScreen as TitleDetail;
+use crate::screens::up_next::UpNextScreen as UpNext;
+use crate::screens::you::YouScreen as You;
+use crate::state::AppState;
+use crate::styles::build_stylesheet;
+
+/// Client-side routes for the 4 tabs plus Search and Title detail pages.
+#[derive(Routable, Clone, PartialEq)]
+pub enum Route {
+    #[layout(AppShell)]
+    #[route("/")]
+    UpNext {},
+    #[route("/library")]
+    Library {},
+    #[route("/discover")]
+    Discover {},
+    #[route("/you")]
+    You {},
+    #[route("/search")]
+    Search {},
+    #[route("/title/:kind/:id")]
+    TitleDetail { kind: String, id: u64 },
+    #[end_layout]
+    #[route("/:..segments")]
+    NotFound { segments: Vec<String> },
+}
+
+#[component]
+fn NotFound(segments: Vec<String>) -> Element {
+    let _ = segments;
+    rsx! {
+        div { class: "cue-app-frame",
+            div { class: "cue-empty",
+                p { "Page not found." }
+                div { style: "margin-top: 14px;",
+                    Link { to: Route::UpNext {}, class: "cue-btn cue-btn-accent", "Go to Next" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn App() -> Element {
+    let state = AppState::use_init();
+    use_context_provider(|| state);
+
+    let theme_attr = match state.settings.read().theme {
+        ThemePreference::System => "system",
+        ThemePreference::Dark => "dark",
+        ThemePreference::Light => "light",
+    };
+
+    let css = use_memo(build_stylesheet);
+
+    rsx! {
+        style { "{css}" }
+        div {
+            class: "cue-theme-root",
+            "data-theme": "{theme_attr}",
+            Router::<Route> {}
+        }
+    }
+}
