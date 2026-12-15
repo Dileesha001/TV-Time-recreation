@@ -1,0 +1,32 @@
+{
+  "id": 10011,
+  "season_number": 1,
+  "name": "Season 1",
+  "air_date": "2024-03-15",
+  "episodes": [
+    {
+      "id": 50001,
+      "season_number": 1,
+      "episode_number": 1,
+      "name": "Low Tide",
+      "air_date": "2024-03-15",
+      "runtime": 52,
+      "still_path": "/s1e1.jpg"
+    },
+    {
+      "id": 50002,
+      "episode_number": 2,
+      "name": "Signal Lost",
+      "air_date": null,
+      "runtime": null
+    },
+    {
+      "id": 50003,
+      "season_number": 1,
+      "episode_number": 3,
+      "name": null,
+      "air_date": "not-a-date",
+      "runtime": -5
+    }
+  ]
+}

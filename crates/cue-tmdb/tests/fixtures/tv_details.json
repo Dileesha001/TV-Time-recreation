@@ -1,0 +1,45 @@
+{
+  "id": 1001,
+  "name": "Harbor Light",
+  "status": "Returning Series",
+  "first_air_date": "2024-03-15",
+  "poster_path": "/harbor-light.jpg",
+  "in_production": true,
+  "number_of_seasons": 2,
+  "number_of_episodes": 10,
+  "episode_run_time": null,
+  "genres": [
+    {
+      "id": 18,
+      "name": "Drama"
+    }
+  ],
+  "seasons": [
+    {
+      "season_number": 0,
+      "name": "Specials",
+      "episode_count": 1
+    },
+    {
+      "id": 10011,
+      "season_number": 1,
+      "name": "Season 1",
+      "air_date": "2024-03-15",
+      "episode_count": 3
+    }
+  ],
+  "last_episode_to_air": {
+    "id": 50001,
+    "season_number": 1,
+    "episode_number": 1,
+    "name": "Low Tide",
+    "air_date": "2024-03-15"
+  },
+  "next_episode_to_air": {
+    "id": 50010,
+    "season_number": 2,
+    "episode_number": 1,
+    "name": "High Water",
+    "air_date": "2027-01-10"
+  }
+}

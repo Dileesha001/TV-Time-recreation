@@ -120,7 +120,7 @@ Goal: all logic exists and is tested before any real UI.
 - [x] **1.10 Mapping to core types** `[AI]` M
   - Convert TMDB types into `Title` and `Episode`; handle missing posters, missing air dates, specials.
   - Done when: mapping has unit tests for the odd cases.
-- [ ] **1.11 Hand-written test fixtures** `[AI]` S
+- [x] **1.11 Hand-written test fixtures** `[AI]` S
   - Create small hand-written JSON fixtures (do not commit large copies of TMDB data; cached content rules apply).
   - Done when: tests use fixtures only and need no network.
 

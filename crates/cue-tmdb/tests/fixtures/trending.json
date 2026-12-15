@@ -1,0 +1,21 @@
+{
+  "page": 1,
+  "total_pages": 1,
+  "total_results": 2,
+  "results": [
+    {
+      "id": 1002,
+      "media_type": "tv",
+      "name": "Northbound",
+      "poster_path": "",
+      "first_air_date": "2025-05-01"
+    },
+    {
+      "id": 2002,
+      "media_type": "movie",
+      "original_title": "Glass Harbor",
+      "release_date": "invalid",
+      "poster_path": "/glass-harbor.jpg"
+    }
+  ]
+}

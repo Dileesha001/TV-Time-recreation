@@ -1,0 +1,14 @@
+{
+  "id": 10010,
+  "season_number": 0,
+  "name": "Specials",
+  "episodes": [
+    {
+      "id": 50000,
+      "episode_number": 1,
+      "name": "Behind the Lighthouse",
+      "air_date": "",
+      "runtime": 18
+    }
+  ]
+}

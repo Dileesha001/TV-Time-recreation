@@ -1,0 +1,15 @@
+{
+  "id": 2001,
+  "title": "Midnight Signal",
+  "original_title": "Midnight Signal",
+  "status": "Released",
+  "release_date": "2023-10-20",
+  "runtime": 104,
+  "poster_path": "/midnight-signal.jpg",
+  "genres": [
+    {
+      "id": 878,
+      "name": "Science Fiction"
+    }
+  ]
+}

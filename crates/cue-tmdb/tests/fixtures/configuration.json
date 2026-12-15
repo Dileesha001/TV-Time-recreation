@@ -1,0 +1,11 @@
+{
+  "images": {
+    "base_url": "http://image.tmdb.org/t/p/",
+    "secure_base_url": "https://image.tmdb.org/t/p/",
+    "poster_sizes": ["w92", "w185", "w342", "original"],
+    "backdrop_sizes": ["w300", "w780", "original"],
+    "still_sizes": ["w92", "w185", "original"],
+    "logo_sizes": ["w92", "w185", "original"]
+  },
+  "change_keys": ["images"]
+}
