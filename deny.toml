@@ -7,7 +7,10 @@ targets = [
 [advisories]
 version = 2
 yanked = "warn"
-ignore = []
+ignore = [
+    # `chrono` 0.4 unmaintained notice (upstream transitive usage across Dioxus/workspace); no vulnerability.
+    "RUSTSEC-2026-0543",
+]
 
 [licenses]
 version = 2

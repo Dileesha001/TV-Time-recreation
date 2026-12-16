@@ -2,6 +2,7 @@
 //! (revealing TMDB community rating only after user submission), mood tags, notes, credits, and
 //! guest stars.
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use cue_core::{Episode, EpisodeKey, EpisodeMood, TitleId, has_aired};
@@ -374,10 +375,14 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                         "Mark watched".to_string()
                     }),
                     on_tap: move |_| {
-                        state.toggle_episode(ep_key);
-                        if finishing_series_now {
-                            nav.push(Route::SeriesEnd { id });
-                        }
+                        let mut st = state;
+                        let nav_handle = nav;
+                        spawn_forever(async move {
+                            let marked = st.toggle_episode_and_wait(ep_key).await;
+                            if marked && finishing_series_now {
+                                nav_handle.push(Route::SeriesEnd { id });
+                            }
+                        });
                     },
                 }
                 if is_watched {

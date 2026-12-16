@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use cue_core::{
@@ -657,10 +658,14 @@ pub fn TitleDetailBody(
                                     r#type: "button",
                                     class: "cue-btn cue-btn-sm",
                                     onclick: move |_| {
-                                        state.mark_season_watched(title_id, s);
-                                        if season_completes {
-                                            nav.push(Route::SeriesEnd { id });
-                                        }
+                                        let mut st = state;
+                                        let nav_handle = nav;
+                                        spawn_forever(async move {
+                                            let marked = st.mark_season_watched_and_wait(title_id, s).await;
+                                            if marked && season_completes {
+                                                nav_handle.push(Route::SeriesEnd { id });
+                                            }
+                                        });
                                     },
                                     "Mark season watched"
                                 }
@@ -674,10 +679,14 @@ pub fn TitleDetailBody(
                                 r#type: "button",
                                 class: "cue-btn cue-btn-sm",
                                 onclick: move |_| {
-                                    state.mark_whole_show(title_id);
-                                    if has_eps {
-                                        nav.push(Route::SeriesEnd { id });
-                                    }
+                                    let mut st = state;
+                                    let nav_handle = nav;
+                                    spawn_forever(async move {
+                                        let marked = st.mark_whole_show_and_wait(title_id).await;
+                                        if marked && has_eps {
+                                            nav_handle.push(Route::SeriesEnd { id });
+                                        }
+                                    });
                                 },
                                 "Mark show watched"
                             }
@@ -744,10 +753,14 @@ pub fn TitleDetailBody(
                                                     format!("Mark E{ep_num:02} {ep_name} watched")
                                                 },
                                                 on_tap: move |_| {
-                                                    state.toggle_episode(ep_key);
-                                                    if finishing_series {
-                                                        nav.push(Route::SeriesEnd { id });
-                                                    }
+                                                    let mut st = state;
+                                                    let nav_handle = nav;
+                                                    spawn_forever(async move {
+                                                        let marked = st.toggle_episode_and_wait(ep_key).await;
+                                                        if marked && finishing_series {
+                                                            nav_handle.push(Route::SeriesEnd { id });
+                                                        }
+                                                    });
                                                 },
                                             }
                                         }

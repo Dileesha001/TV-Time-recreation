@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use cue_core::{
@@ -352,7 +353,7 @@ impl AppState {
         {
             let mut undo_sig = self.undo;
             let seq_sig = self.undo_seq;
-            spawn(async move {
+            spawn_forever(async move {
                 sleep_ms_browser(5_000).await;
                 if *seq_sig.peek() == next_seq {
                     undo_sig.set(None);
@@ -427,7 +428,7 @@ impl AppState {
 
         let store = self.store.read().clone();
         let mut state_clone = *self;
-        spawn(async move {
+        spawn_forever(async move {
             if let Err(err) = store.put_title(title.clone()).await {
                 state_clone
                     .last_error
@@ -470,7 +471,7 @@ impl AppState {
 
         let store = self.store.read().clone();
         let mut state = *self;
-        spawn(async move {
+        spawn_forever(async move {
             if let Err(err) = persist_status_change(&store, title_id, new_state, now).await {
                 state
                     .last_error
@@ -486,7 +487,7 @@ impl AppState {
         };
         let store = self.store.read().clone();
         let mut state = *self;
-        spawn(async move {
+        spawn_forever(async move {
             if let Err(err) = store.delete_tracked_title(title_id).await {
                 state
                     .last_error
@@ -502,54 +503,77 @@ impl AppState {
         );
     }
 
-    /// Marks all non-special episodes up to and including `key` watched (or unmarks `key` if already watched)
-    /// immediately, auto-updating `Planned -> Watching -> Done` and offering 5-second Undo.
-    pub fn toggle_episode(&mut self, key: EpisodeKey) {
+    async fn finish_watch_mutation(
+        &mut self,
+        title_id: TitleId,
+        changes: WatchChangeSet,
+        label: String,
+        today: NaiveDate,
+        now: DateTime<Utc>,
+    ) -> bool {
+        if changes.is_empty() {
+            return false;
+        }
+        let added_any = !changes.added.is_empty();
+        self.apply_watch_change_to_signal(&changes);
+
+        let store = self.store.read().clone();
+        let previous_tracked =
+            match sync_auto_tracking_state_in_store(&store, title_id, today, now).await {
+                Ok(Some((prev, updated))) => {
+                    self.tracked.write().insert(title_id, updated);
+                    Some((title_id, prev))
+                }
+                _ => None,
+            };
+
+        self.show_undo(
+            label,
+            UndoAction::Watch {
+                changes,
+                previous_tracked,
+            },
+        );
+        added_any
+    }
+
+    /// Toggles `key` and awaits IndexedDB persistence and tracking-state synchronization.
+    ///
+    /// Returns `true` when one or more episodes were newly marked watched.
+    pub async fn toggle_episode_and_wait(&mut self, key: EpisodeKey) -> bool {
         let already_watched = self.watched.peek().iter().any(|w| w.episode_key() == key);
         let store = self.store.read().clone();
-        let mut state = *self;
         let today = local_today();
         let now = now_utc();
 
-        spawn(async move {
-            match toggle_episode_with_up_to(&store, key, already_watched, now).await {
-                Ok(changes) if !changes.is_empty() => {
-                    let added_count = changes.added.len();
-                    state.apply_watch_change_to_signal(&changes);
-
-                    let previous_tracked =
-                        match sync_auto_tracking_state_in_store(&store, key.title_id, today, now)
-                            .await
-                        {
-                            Ok(Some((prev, updated))) => {
-                                state.tracked.write().insert(key.title_id, updated);
-                                Some((key.title_id, prev))
-                            }
-                            _ => None,
-                        };
-
-                    let label = if already_watched {
-                        "Unmarked watched.".to_string()
-                    } else if added_count == 1 {
-                        "Marked watched.".to_string()
-                    } else {
-                        format!("Marked {added_count} episodes watched.")
-                    };
-                    state.show_undo(
-                        label,
-                        UndoAction::Watch {
-                            changes,
-                            previous_tracked,
-                        },
-                    );
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    state
-                        .last_error
-                        .set(Some(format!("Couldn’t save watch change ({err}).")));
-                }
+        match toggle_episode_with_up_to(&store, key, already_watched, now).await {
+            Ok(changes) => {
+                let added_count = changes.added.len();
+                let label = if already_watched {
+                    "Unmarked watched.".to_string()
+                } else if added_count == 1 {
+                    "Marked watched.".to_string()
+                } else {
+                    format!("Marked {added_count} episodes watched.")
+                };
+                self.finish_watch_mutation(key.title_id, changes, label, today, now)
+                    .await
             }
+            Err(err) => {
+                self.last_error
+                    .set(Some(format!("Couldn’t save watch change ({err}).")));
+                false
+            }
+        }
+    }
+
+    /// Marks all non-special episodes up to and including `key` watched (or unmarks `key` if already watched)
+    /// immediately, auto-updating `Planned -> Watching -> Done` and offering 5-second Undo.
+    #[allow(dead_code)]
+    pub fn toggle_episode(&mut self, key: EpisodeKey) {
+        let mut state = *self;
+        spawn_forever(async move {
+            let _ = state.toggle_episode_and_wait(key).await;
         });
     }
 
@@ -559,7 +583,7 @@ impl AppState {
         let mut state = *self;
         let now = now_utc();
 
-        spawn(async move {
+        spawn_forever(async move {
             match rewatch_episode(&store, key, now).await {
                 Ok(changes) if !changes.is_empty() => {
                     state.apply_watch_change_to_signal(&changes);
@@ -602,7 +626,7 @@ impl AppState {
 
         let store = self.store.read().clone();
         let mut state = *self;
-        spawn(async move {
+        spawn_forever(async move {
             if let Err(err) = store.put_tracked_title(record).await {
                 state
                     .last_error
@@ -640,7 +664,7 @@ impl AppState {
 
         let store = self.store.read().clone();
         let mut state = *self;
-        spawn(async move {
+        spawn_forever(async move {
             let res = if remove_record {
                 store.delete_episode_feedback(key).await.map(|_| ())
             } else {
@@ -662,38 +686,23 @@ impl AppState {
         let today = local_today();
         let now = now_utc();
 
-        spawn(async move {
+        spawn_forever(async move {
             let res = if already_watched {
                 unmark_movie(&store, title_id).await
             } else {
                 mark_movie(&store, title_id, now).await
             };
             match res {
-                Ok(changes) if !changes.is_empty() => {
-                    state.apply_watch_change_to_signal(&changes);
-                    let previous_tracked =
-                        match sync_auto_tracking_state_in_store(&store, title_id, today, now).await
-                        {
-                            Ok(Some((prev, updated))) => {
-                                state.tracked.write().insert(title_id, updated);
-                                Some((title_id, prev))
-                            }
-                            _ => None,
-                        };
+                Ok(changes) => {
                     let label = if already_watched {
                         "Unmarked watched."
                     } else {
                         "Marked watched."
                     };
-                    state.show_undo(
-                        label,
-                        UndoAction::Watch {
-                            changes,
-                            previous_tracked,
-                        },
-                    );
+                    let _ = state
+                        .finish_watch_mutation(title_id, changes, label.to_string(), today, now)
+                        .await;
                 }
-                Ok(_) => {}
                 Err(err) => {
                     state
                         .last_error
@@ -703,67 +712,73 @@ impl AppState {
         });
     }
 
-    /// Marks every aired episode in `season` watched with 5-second Undo.
-    pub fn mark_season_watched(&mut self, title_id: TitleId, season: u32) {
+    /// Marks every aired episode in `season` watched and awaits local persistence before returning.
+    pub async fn mark_season_watched_and_wait(&mut self, title_id: TitleId, season: u32) -> bool {
         let store = self.store.read().clone();
-        let mut state = *self;
         let today = local_today();
         let now = now_utc();
 
-        spawn(async move {
-            if let Ok(changes) = mark_season(&store, title_id, season, Some(today), now).await
-                && !changes.is_empty()
-            {
+        match mark_season(&store, title_id, season, Some(today), now).await {
+            Ok(changes) => {
                 let count = changes.added.len();
-                state.apply_watch_change_to_signal(&changes);
-                let previous_tracked =
-                    match sync_auto_tracking_state_in_store(&store, title_id, today, now).await {
-                        Ok(Some((prev, updated))) => {
-                            state.tracked.write().insert(title_id, updated);
-                            Some((title_id, prev))
-                        }
-                        _ => None,
-                    };
-                state.show_undo(
+                self.finish_watch_mutation(
+                    title_id,
+                    changes,
                     format!("Marked {count} episodes watched."),
-                    UndoAction::Watch {
-                        changes,
-                        previous_tracked,
-                    },
-                );
+                    today,
+                    now,
+                )
+                .await
             }
+            Err(err) => {
+                self.last_error
+                    .set(Some(format!("Couldn’t mark season watched ({err}).")));
+                false
+            }
+        }
+    }
+
+    /// Marks every aired episode in `season` watched with 5-second Undo.
+    #[allow(dead_code)]
+    pub fn mark_season_watched(&mut self, title_id: TitleId, season: u32) {
+        let mut state = *self;
+        spawn_forever(async move {
+            let _ = state.mark_season_watched_and_wait(title_id, season).await;
         });
     }
 
-    /// Marks the entire show (all known aired episodes) watched with 5-second Undo.
-    pub fn mark_whole_show(&mut self, title_id: TitleId) {
+    /// Marks the entire show (all known aired episodes) watched and awaits local persistence.
+    pub async fn mark_whole_show_and_wait(&mut self, title_id: TitleId) -> bool {
         let store = self.store.read().clone();
-        let mut state = *self;
         let today = local_today();
         let now = now_utc();
 
-        spawn(async move {
-            if let Ok(changes) = mark_show(&store, title_id, Some(today), now).await
-                && !changes.is_empty()
-            {
+        match mark_show(&store, title_id, Some(today), now).await {
+            Ok(changes) => {
                 let count = changes.added.len();
-                state.apply_watch_change_to_signal(&changes);
-                let previous_tracked =
-                    match sync_auto_tracking_state_in_store(&store, title_id, today, now).await {
-                        Ok(Some((prev, updated))) => {
-                            state.tracked.write().insert(title_id, updated);
-                            Some((title_id, prev))
-                        }
-                        _ => None,
-                    };
-                state.show_undo(
+                self.finish_watch_mutation(
+                    title_id,
+                    changes,
                     format!("Marked {count} episodes watched."),
-                    UndoAction::Watch {
-                        changes,
-                        previous_tracked,
-                    },
-                );
+                    today,
+                    now,
+                )
+                .await
             }
+            Err(err) => {
+                self.last_error
+                    .set(Some(format!("Couldn’t mark show watched ({err}).")));
+                false
+            }
+        }
+    }
+
+    /// Marks the entire show (all known aired episodes) watched with 5-second Undo.
+    #[allow(dead_code)]
+    pub fn mark_whole_show(&mut self, title_id: TitleId) {
+        let mut state = *self;
+        spawn_forever(async move {
+            let _ = state.mark_whole_show_and_wait(title_id).await;
         });
     }
 
@@ -776,7 +791,7 @@ impl AppState {
         let store = self.store.read().clone();
         let mut state = *self;
 
-        spawn(async move {
+        spawn_forever(async move {
             match banner.action {
                 UndoAction::Watch {
                     changes,
@@ -839,7 +854,7 @@ impl AppState {
         self.settings.set(next.clone());
         let store = self.store.read().clone();
         let mut state = *self;
-        spawn(async move {
+        spawn_forever(async move {
             if let Err(err) = store.put_settings(next).await {
                 state
                     .last_error
@@ -1418,6 +1433,87 @@ mod tests {
                 .unwrap()
                 .expect("Movie -> Completed");
             assert_eq!(mov_tr.1.state, TrackingState::Completed);
+        });
+    }
+
+    #[test]
+    fn final_episode_mark_persists_watch_record_and_done_status_before_returning() {
+        use chrono::NaiveDate;
+        use cue_core::TitleStatus;
+
+        block_on(async {
+            let store = KeyedStore::new(SimKvDb::new());
+            let show_id = TitleId::tv(999);
+            let today = NaiveDate::from_ymd_opt(2026, 12, 16).expect("valid date");
+            let now = DateTime::from_timestamp(1_765_850_000, 0).expect("valid ts");
+
+            store
+                .put_title(Title {
+                    tmdb_id: 999,
+                    kind: TitleKind::Tv,
+                    name: "Limited Series".to_string(),
+                    poster_path: None,
+                    status: TitleStatus::Ended,
+                    first_air_date: NaiveDate::from_ymd_opt(2024, 1, 1),
+                    tint: None,
+                    details: Default::default(),
+                })
+                .await
+                .unwrap();
+
+            let final_ep = Episode {
+                title_id: show_id,
+                season: 1,
+                number: 1,
+                name: "Finale".to_string(),
+                air_date: NaiveDate::from_ymd_opt(2024, 1, 1),
+                runtime: Some(50),
+                overview: None,
+                still_path: None,
+                episode_type: Some("finale".to_string()),
+                tmdb_rating_tenths: None,
+                tmdb_vote_count: None,
+                crew: Vec::new(),
+                guest_stars: Vec::new(),
+            };
+            store.put_episodes(vec![final_ep]).await.unwrap();
+            store
+                .put_tracked_title(TrackedTitle {
+                    title_id: show_id,
+                    state: TrackingState::Watching,
+                    added_at: now,
+                    rating: None,
+                    note: None,
+                })
+                .await
+                .unwrap();
+
+            let key = EpisodeKey {
+                title_id: show_id,
+                season: 1,
+                number: 1,
+            };
+            let changes = toggle_episode_with_up_to(&store, key, false, now)
+                .await
+                .expect("persist final episode");
+            assert_eq!(changes.added.len(), 1);
+            let synced = sync_auto_tracking_state_in_store(&store, show_id, today, now)
+                .await
+                .expect("sync status")
+                .expect("Watching -> Completed");
+            assert_eq!(synced.1.state, TrackingState::Completed);
+
+            let stored_watched = store.list_watched_episodes(Some(show_id)).await.unwrap();
+            assert_eq!(stored_watched.len(), 1);
+            assert_eq!(stored_watched[0].episode_key(), key);
+            assert_eq!(
+                store
+                    .get_tracked_title(show_id)
+                    .await
+                    .unwrap()
+                    .map(|t| t.state),
+                Some(TrackingState::Completed)
+            );
         });
     }
 }

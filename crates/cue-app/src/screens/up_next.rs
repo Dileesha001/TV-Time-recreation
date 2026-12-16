@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use cue_core::{
@@ -262,10 +263,14 @@ fn UpNextRow(row: UpNextRowData) -> Element {
 
     let mut trigger_mark = move || {
         if let Some(key) = ep_key_opt {
-            state.toggle_episode(key);
-            if finishes_tv_series {
-                nav.push(Route::SeriesEnd { id });
-            }
+            let mut st = state;
+            let nav_handle = nav;
+            spawn_forever(async move {
+                let marked = st.toggle_episode_and_wait(key).await;
+                if marked && finishes_tv_series {
+                    nav_handle.push(Route::SeriesEnd { id });
+                }
+            });
         } else {
             state.toggle_movie(title_id);
         }
