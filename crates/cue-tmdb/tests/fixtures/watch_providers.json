@@ -1,0 +1,21 @@
+{
+  "id": 1001,
+  "results": {
+    "US": {
+      "link": "https://www.themoviedb.org/tv/1001-harbor-light/watch?locale=US",
+      "flatrate": [
+        { "provider_name": "Harbor+", "logo_path": "/harbor-plus.png", "display_priority": 1 }
+      ],
+      "rent": [
+        { "provider_name": "Apple TV", "logo_path": "/apple.png", "display_priority": 4 }
+      ],
+      "buy": []
+    },
+    "GB": {
+      "link": "https://www.themoviedb.org/tv/1001-harbor-light/watch?locale=GB",
+      "flatrate": [],
+      "rent": [],
+      "buy": []
+    }
+  }
+}

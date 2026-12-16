@@ -8,7 +8,8 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 
 use crate::model::{
-    Episode, EpisodeFeedback, EpisodeKey, Settings, Title, TitleId, TrackedTitle, WatchedEpisode,
+    CustomList, Episode, EpisodeFeedback, EpisodeKey, SeasonFeedback, SeasonKey, Settings, Title,
+    TitleId, TrackedTitle, WatchedEpisode,
 };
 
 /// Errors returned by [`Store`] backends.
@@ -150,6 +151,43 @@ pub trait Store {
     /// Deletes [`EpisodeFeedback`] for `key`, returning `true` if one existed.
     fn delete_episode_feedback(&self, key: EpisodeKey) -> impl Future<Output = StoreResult<bool>>;
 
+    // --- Season feedback (rating, note, prompt dismissal) ---
+
+    /// Retrieves user-owned [`SeasonFeedback`] for `key`.
+    fn get_season_feedback(
+        &self,
+        key: SeasonKey,
+    ) -> impl Future<Output = StoreResult<Option<SeasonFeedback>>>;
+
+    /// Inserts or replaces user-owned [`SeasonFeedback`].
+    fn put_season_feedback(
+        &self,
+        feedback: SeasonFeedback,
+    ) -> impl Future<Output = StoreResult<()>>;
+
+    /// Lists [`SeasonFeedback`] records, optionally filtered by `title_id`, in deterministic order.
+    fn list_season_feedback(
+        &self,
+        title_id: Option<TitleId>,
+    ) -> impl Future<Output = StoreResult<Vec<SeasonFeedback>>>;
+
+    /// Deletes [`SeasonFeedback`] for `key`, returning `true` if one existed.
+    fn delete_season_feedback(&self, key: SeasonKey) -> impl Future<Output = StoreResult<bool>>;
+
+    // --- Custom lists ---
+
+    /// Retrieves a [`CustomList`] by ID.
+    fn get_custom_list(&self, id: &str) -> impl Future<Output = StoreResult<Option<CustomList>>>;
+
+    /// Inserts or replaces a [`CustomList`].
+    fn put_custom_list(&self, list: CustomList) -> impl Future<Output = StoreResult<()>>;
+
+    /// Lists all [`CustomList`] records ordered deterministically by `(created_at, id)`.
+    fn list_custom_lists(&self) -> impl Future<Output = StoreResult<Vec<CustomList>>>;
+
+    /// Deletes a [`CustomList`] by ID, returning `true` if one existed.
+    fn delete_custom_list(&self, id: &str) -> impl Future<Output = StoreResult<bool>>;
+
     // --- Settings ---
 
     /// Retrieves [`Settings`], returning [`Settings::default()`] when none have been saved.
@@ -174,6 +212,8 @@ struct MemoryState {
     tracked_titles: BTreeMap<TitleId, TrackedTitle>,
     watched_episodes: BTreeMap<(EpisodeKey, DateTime<Utc>), WatchedEpisode>,
     episode_feedback: BTreeMap<EpisodeKey, EpisodeFeedback>,
+    season_feedback: BTreeMap<SeasonKey, SeasonFeedback>,
+    custom_lists: BTreeMap<String, CustomList>,
     settings: Option<Settings>,
 }
 
@@ -390,6 +430,67 @@ impl Store for MemoryStore {
         Ok(guard.episode_feedback.remove(&key).is_some())
     }
 
+    async fn get_season_feedback(&self, key: SeasonKey) -> StoreResult<Option<SeasonFeedback>> {
+        let guard = self.lock_state()?;
+        Ok(guard.season_feedback.get(&key).cloned())
+    }
+
+    async fn put_season_feedback(&self, feedback: SeasonFeedback) -> StoreResult<()> {
+        let mut guard = self.lock_state()?;
+        guard
+            .season_feedback
+            .insert(feedback.season_key(), feedback);
+        Ok(())
+    }
+
+    async fn list_season_feedback(
+        &self,
+        title_id: Option<TitleId>,
+    ) -> StoreResult<Vec<SeasonFeedback>> {
+        let guard = self.lock_state()?;
+        Ok(match title_id {
+            Some(tid) => guard
+                .season_feedback
+                .iter()
+                .filter(|(k, _)| k.title_id == tid)
+                .map(|(_, f)| f.clone())
+                .collect(),
+            None => guard.season_feedback.values().cloned().collect(),
+        })
+    }
+
+    async fn delete_season_feedback(&self, key: SeasonKey) -> StoreResult<bool> {
+        let mut guard = self.lock_state()?;
+        Ok(guard.season_feedback.remove(&key).is_some())
+    }
+
+    async fn get_custom_list(&self, id: &str) -> StoreResult<Option<CustomList>> {
+        let guard = self.lock_state()?;
+        Ok(guard.custom_lists.get(id).cloned())
+    }
+
+    async fn put_custom_list(&self, list: CustomList) -> StoreResult<()> {
+        let mut guard = self.lock_state()?;
+        guard.custom_lists.insert(list.id.clone(), list);
+        Ok(())
+    }
+
+    async fn list_custom_lists(&self) -> StoreResult<Vec<CustomList>> {
+        let guard = self.lock_state()?;
+        let mut lists: Vec<_> = guard.custom_lists.values().cloned().collect();
+        lists.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        Ok(lists)
+    }
+
+    async fn delete_custom_list(&self, id: &str) -> StoreResult<bool> {
+        let mut guard = self.lock_state()?;
+        Ok(guard.custom_lists.remove(id).is_some())
+    }
+
     async fn get_settings(&self) -> StoreResult<Settings> {
         let guard = self.lock_state()?;
         Ok(guard.settings.clone().unwrap_or_default())
@@ -414,6 +515,8 @@ impl Store for MemoryStore {
         guard.tracked_titles.clear();
         guard.watched_episodes.clear();
         guard.episode_feedback.clear();
+        guard.season_feedback.clear();
+        guard.custom_lists.clear();
         guard.settings = None;
         Ok(())
     }
@@ -426,9 +529,9 @@ pub mod contract {
     use chrono::{DateTime, NaiveDate, Utc};
 
     use crate::model::{
-        Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, RuntimeUnits, Settings, ThemePreference,
-        Title, TitleDetails, TitleId, TitleKind, TitleStatus, TrackedTitle, TrackingState,
-        WatchedEpisode,
+        CustomList, Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, RuntimeUnits,
+        SeasonFeedback, SeasonKey, Settings, ThemePreference, Title, TitleDetails, TitleId,
+        TitleKind, TitleStatus, TrackedTitle, TrackingState, WatchedEpisode,
     };
 
     use super::Store;
@@ -821,6 +924,52 @@ pub mod contract {
         assert_eq!(store.get_settings().await.unwrap(), Settings::default());
     }
 
+    /// Verifies season feedback and custom lists CRUD operations on [`Store`].
+    pub async fn test_lists_and_season_feedback_crud<S: Store>(store: &S) {
+        let id = TitleId::tv(95396);
+        let sk = SeasonKey {
+            title_id: id,
+            season: 1,
+        };
+        assert_eq!(store.get_season_feedback(sk).await.unwrap(), None);
+        let sf = SeasonFeedback {
+            title_id: id,
+            season: 1,
+            rating: Some(5),
+            note: Some("Stellar season".to_string()),
+            prompt_dismissed: true,
+            updated_at: ts(1_700_000_000),
+        };
+        store.put_season_feedback(sf.clone()).await.unwrap();
+        assert_eq!(
+            store.get_season_feedback(sk).await.unwrap(),
+            Some(sf.clone())
+        );
+        assert_eq!(
+            store.list_season_feedback(Some(id)).await.unwrap(),
+            vec![sf]
+        );
+        assert!(store.delete_season_feedback(sk).await.unwrap());
+        assert_eq!(store.get_season_feedback(sk).await.unwrap(), None);
+
+        let list = CustomList {
+            id: "favs".to_string(),
+            name: "Favorites".to_string(),
+            description: None,
+            items: vec![id, TitleId::movie(5072)],
+            created_at: ts(1_700_000_100),
+            updated_at: ts(1_700_000_200),
+        };
+        store.put_custom_list(list.clone()).await.unwrap();
+        assert_eq!(
+            store.get_custom_list("favs").await.unwrap(),
+            Some(list.clone())
+        );
+        assert_eq!(store.list_custom_lists().await.unwrap(), vec![list]);
+        assert!(store.delete_custom_list("favs").await.unwrap());
+        assert_eq!(store.get_custom_list("favs").await.unwrap(), None);
+    }
+
     /// Runs the full [`Store`] contract suite against fresh stores produced by `make_store`.
     pub async fn run_all<S, F, Fut>(mut make_store: F)
     where
@@ -848,6 +997,9 @@ pub mod contract {
 
         let s7 = make_store().await;
         test_clear_all(&s7).await;
+
+        let s8 = make_store().await;
+        test_lists_and_season_feedback_crud(&s8).await;
     }
 }
 

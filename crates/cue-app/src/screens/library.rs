@@ -73,7 +73,10 @@ pub fn LibraryScreen() -> Element {
             div { class: "cue-split-list",
                 header { class: "cue-top-bar",
                     h1 { class: "cue-page-title", "Library" }
-                    Link { to: Route::Search {}, class: "cue-text-link", "Search" }
+                    div { style: "display: flex; align-items: center; gap: 6px;",
+                        Link { to: Route::Lists {}, class: "cue-text-link", "Lists" }
+                        Link { to: Route::Search {}, class: "cue-text-link", "Search" }
+                    }
                 }
 
                 OfflineBanner {}

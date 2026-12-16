@@ -156,7 +156,10 @@ pub fn UpNextScreen() -> Element {
                         h1 { class: "cue-page-title", "Tonight" }
                         p { class: "cue-page-sub cue-num", "{today_subtitle}" }
                     }
-                    Link { to: Route::Search {}, class: "cue-text-link", "Search" }
+                    div { style: "display: flex; align-items: center; gap: 6px;",
+                        Link { to: Route::Calendar {}, class: "cue-text-link", "Calendar" }
+                        Link { to: Route::Search {}, class: "cue-text-link", "Search" }
+                    }
                 }
 
                 OfflineBanner {}

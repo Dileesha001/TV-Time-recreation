@@ -33,6 +33,7 @@ pub enum ApiRoute {
     Health,
     Search { query: String },
     Title { kind: TitleKindParam, id: u64 },
+    Providers { kind: TitleKindParam, id: u64 },
     Season { id: u64, season: u32 },
     Trending,
 }
@@ -64,6 +65,11 @@ pub fn parse_route(method: &str, full_url: &str) -> Result<ApiRoute, ApiError> {
             let kind = parse_kind(kind_str)?;
             let id = parse_tmdb_id(id_str)?;
             Ok(ApiRoute::Title { kind, id })
+        }
+        ["", "api", "providers", kind_str, id_str] => {
+            let kind = parse_kind(kind_str)?;
+            let id = parse_tmdb_id(id_str)?;
+            Ok(ApiRoute::Providers { kind, id })
         }
         ["", "api", "season", id_str, season_str] => {
             let id = parse_tmdb_id(id_str)?;
@@ -142,6 +148,10 @@ pub fn tmdb_url(base_url: &str, route: &ApiRoute) -> Result<Url, ApiError> {
             ],
         )
         .map_err(|_| ApiError::internal()),
+        ApiRoute::Providers { kind, id } => {
+            Url::parse(&format!("{base}/{}/{id}/watch/providers", kind.as_str()))
+                .map_err(|_| ApiError::internal())
+        }
         ApiRoute::Season { id, season } => Url::parse_with_params(
             &format!("{base}/tv/{id}/season/{season}"),
             &[("language", "en-US")],
@@ -169,6 +179,10 @@ pub fn cache_key_url(route: &ApiRoute) -> Option<String> {
             "https://cue-api.cache/v3/title/{}/{id}",
             kind.as_str()
         )),
+        ApiRoute::Providers { kind, id } => Some(format!(
+            "https://cue-api.cache/v1/providers/{}/{id}",
+            kind.as_str()
+        )),
         ApiRoute::Season { id, season } => {
             Some(format!("https://cue-api.cache/v3/season/{id}/{season}"))
         }
@@ -184,6 +198,7 @@ pub fn cache_key_url(route: &ApiRoute) -> Option<String> {
 pub fn kv_cache_key(route: &ApiRoute) -> Option<String> {
     match route {
         ApiRoute::Title { kind, id } => Some(format!("title:v3:{}:{id}", kind.as_str())),
+        ApiRoute::Providers { kind, id } => Some(format!("providers:v1:{}:{id}", kind.as_str())),
         ApiRoute::Season { id, season } => Some(format!("season:v3:{id}:{season}")),
         ApiRoute::Trending => Some("trending:v2:week".to_string()),
         ApiRoute::Health | ApiRoute::Search { .. } => None,
@@ -243,6 +258,13 @@ mod tests {
         assert_eq!(
             parse_route("GET", "https://api.example/api/trending"),
             Ok(ApiRoute::Trending)
+        );
+        assert_eq!(
+            parse_route("GET", "https://api.example/api/providers/tv/95396"),
+            Ok(ApiRoute::Providers {
+                kind: TitleKindParam::Tv,
+                id: 95396
+            })
         );
     }
 

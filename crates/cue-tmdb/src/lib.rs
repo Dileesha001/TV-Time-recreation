@@ -5,7 +5,7 @@ pub mod types;
 
 pub use mapping::{
     MappingError, map_episode, map_movie_details, map_movie_summary, map_season_episodes,
-    map_tv_details, map_tv_summary,
+    map_tv_details, map_tv_summary, map_watch_providers_response,
 };
 
 pub use types::{

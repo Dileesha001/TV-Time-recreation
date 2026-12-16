@@ -364,6 +364,12 @@ pub fn YouScreen() -> Element {
                         if pending.report.feedback_added > 0 || pending.report.feedback_skipped > 0 {
                             li { "Episode notes & ratings: {pending.report.feedback_added} to add, {pending.report.feedback_skipped} skipped" }
                         }
+                        if pending.report.season_feedback_added > 0 || pending.report.season_feedback_skipped > 0 {
+                            li { "Season ratings: {pending.report.season_feedback_added} to add, {pending.report.season_feedback_skipped} skipped" }
+                        }
+                        if pending.report.lists_added > 0 || pending.report.lists_skipped > 0 {
+                            li { "Custom lists: {pending.report.lists_added} to add, {pending.report.lists_skipped} skipped" }
+                        }
                     }
                     div { style: "display: flex; gap: 8px; margin-top: 12px;",
                         button {
@@ -402,6 +408,21 @@ pub fn YouScreen() -> Element {
                             "To install Cue on iPhone or iPad, open Safari’s Share menu and choose “Add to Home Screen”."
                         }
                     }
+                }
+            }
+        }
+
+        section { style: "margin-bottom: 24px;",
+            h2 { class: "cue-section-heading", "Tools & insights" }
+            div { style: "display: flex; gap: 8px; flex-wrap: wrap;",
+                Link { to: Route::Stats {}, class: "cue-btn", style: "display: inline-flex; align-items: center;",
+                    "Watch stats"
+                }
+                Link { to: Route::Calendar {}, class: "cue-btn", style: "display: inline-flex; align-items: center;",
+                    "Calendar"
+                }
+                Link { to: Route::Lists {}, class: "cue-btn", style: "display: inline-flex; align-items: center;",
+                    "Custom lists"
                 }
             }
         }

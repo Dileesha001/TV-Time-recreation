@@ -4,8 +4,9 @@ use chrono::NaiveDate;
 use cue_core::{TitleId, TitleStatus};
 use cue_tmdb::{
     TmdbConfiguration, TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails,
-    TmdbTrendingResponse, TmdbTvDetails, map_movie_details, map_movie_summary, map_season_episodes,
-    map_tv_details, map_tv_summary,
+    TmdbTrendingResponse, TmdbTvDetails, TmdbWatchProvidersResponse, map_movie_details,
+    map_movie_summary, map_season_episodes, map_tv_details, map_tv_summary,
+    map_watch_providers_response,
 };
 
 const SEARCH_MULTI_JSON: &str = include_str!("fixtures/search_multi.json");
@@ -14,6 +15,7 @@ const MOVIE_DETAILS_JSON: &str = include_str!("fixtures/movie_details.json");
 const SEASON_DETAILS_JSON: &str = include_str!("fixtures/season_details.json");
 const SEASON_SPECIALS_JSON: &str = include_str!("fixtures/season_specials.json");
 const TRENDING_JSON: &str = include_str!("fixtures/trending.json");
+const WATCH_PROVIDERS_JSON: &str = include_str!("fixtures/watch_providers.json");
 const CONFIGURATION_JSON: &str = include_str!("fixtures/configuration.json");
 
 #[test]
@@ -119,6 +121,19 @@ fn movie_details_fixture_deserializes_and_maps() {
         title.details.watch_providers["US"].rent[0].name,
         "Amazon Video"
     );
+    assert_eq!(title.details.genres, vec!["Science Fiction".to_string()]);
+    assert_eq!(title.details.runtime_minutes, Some(104));
+}
+
+#[test]
+fn watch_providers_fixture_deserializes_and_maps_non_empty_regions() {
+    let raw: TmdbWatchProvidersResponse =
+        serde_json::from_str(WATCH_PROVIDERS_JSON).expect("parse watch_providers fixture");
+    let mapped = map_watch_providers_response(&raw);
+    assert!(mapped.contains_key("US"));
+    assert!(!mapped.contains_key("GB"));
+    assert_eq!(mapped["US"].stream[0].name, "Harbor+");
+    assert_eq!(mapped["US"].rent[0].name, "Apple TV");
 }
 
 #[test]

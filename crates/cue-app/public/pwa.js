@@ -133,15 +133,25 @@
   async function exportFromIndexedDb() {
     const db = await openCueDb();
     try {
-      const [titles, episodes, trackedTitles, watchedEpisodes, episodeFeedback, settings] =
-        await Promise.all([
-          readAllFromStore(db, "titles"),
-          readAllFromStore(db, "episodes"),
-          readAllFromStore(db, "tracked_titles"),
-          readAllFromStore(db, "watched_episodes"),
-          readAllFromStore(db, "episode_feedback"),
-          readSettingRecord(db),
-        ]);
+      const [
+        titles,
+        episodes,
+        trackedTitles,
+        watchedEpisodes,
+        episodeFeedback,
+        seasonFeedback,
+        customLists,
+        settings,
+      ] = await Promise.all([
+        readAllFromStore(db, "titles"),
+        readAllFromStore(db, "episodes"),
+        readAllFromStore(db, "tracked_titles"),
+        readAllFromStore(db, "watched_episodes"),
+        readAllFromStore(db, "episode_feedback"),
+        readAllFromStore(db, "season_feedback"),
+        readAllFromStore(db, "custom_lists"),
+        readSettingRecord(db),
+      ]);
 
       const now = new Date();
       const payload = {
@@ -153,6 +163,8 @@
         tracked_titles: trackedTitles,
         watched_episodes: watchedEpisodes,
         episode_feedback: episodeFeedback,
+        season_feedback: seasonFeedback,
+        custom_lists: customLists,
         settings: settings || {
           theme: "system",
           region: "US",

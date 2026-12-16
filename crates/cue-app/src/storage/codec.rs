@@ -13,27 +13,31 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use cue_core::{
-    Episode, EpisodeFeedback, EpisodeKey, Settings, Store, StoreError, StoreResult, Title, TitleId,
-    TitleKind, TrackedTitle, WatchedEpisode,
+    CustomList, Episode, EpisodeFeedback, EpisodeKey, SeasonFeedback, SeasonKey, Settings, Store,
+    StoreError, StoreResult, Title, TitleId, TitleKind, TrackedTitle, WatchedEpisode,
 };
 
 pub const DB_NAME: &str = "cue-db";
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 pub const STORE_TITLES: &str = "titles";
 pub const STORE_EPISODES: &str = "episodes";
 pub const STORE_TRACKED: &str = "tracked_titles";
 pub const STORE_WATCHED: &str = "watched_episodes";
 pub const STORE_EPISODE_FEEDBACK: &str = "episode_feedback";
+pub const STORE_SEASON_FEEDBACK: &str = "season_feedback";
+pub const STORE_CUSTOM_LISTS: &str = "custom_lists";
 pub const STORE_SETTINGS: &str = "settings";
 pub const STORE_META: &str = "meta";
 
-pub const ALL_STORES: [&str; 7] = [
+pub const ALL_STORES: [&str; 9] = [
     STORE_TITLES,
     STORE_EPISODES,
     STORE_TRACKED,
     STORE_WATCHED,
     STORE_EPISODE_FEEDBACK,
+    STORE_SEASON_FEEDBACK,
+    STORE_CUSTOM_LISTS,
     STORE_SETTINGS,
     STORE_META,
 ];
@@ -61,6 +65,11 @@ pub fn episode_key(key: EpisodeKey) -> String {
         key.season,
         key.number
     )
+}
+
+/// Encodes a [`SeasonKey`] with zero-padded season number for lexicographic sort.
+pub fn season_key(key: SeasonKey) -> String {
+    format!("{}:{:05}", title_key(key.title_id), key.season)
 }
 
 /// Returns inclusive `[start, end]` bounds matching all episodes for `title_id`.
@@ -359,6 +368,80 @@ impl<E: KvStoreEngine> Store for KeyedStore<E> {
         self.engine
             .delete_raw(STORE_EPISODE_FEEDBACK, &episode_key(key))
             .await
+    }
+
+    async fn get_season_feedback(&self, key: SeasonKey) -> StoreResult<Option<SeasonFeedback>> {
+        match self
+            .engine
+            .get_raw(STORE_SEASON_FEEDBACK, &season_key(key))
+            .await?
+        {
+            Some(raw) => decode_json(&raw).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn put_season_feedback(&self, feedback: SeasonFeedback) -> StoreResult<()> {
+        let key = season_key(feedback.season_key());
+        let raw = encode_json(&feedback)?;
+        self.engine.put_raw(STORE_SEASON_FEEDBACK, &key, raw).await
+    }
+
+    async fn list_season_feedback(
+        &self,
+        title_id: Option<TitleId>,
+    ) -> StoreResult<Vec<SeasonFeedback>> {
+        let rows = match title_id {
+            Some(tid) => {
+                let (start, end) = episode_title_range(tid);
+                self.engine
+                    .list_raw(STORE_SEASON_FEEDBACK, Some((&start, &end)))
+                    .await?
+            }
+            None => self.engine.list_raw(STORE_SEASON_FEEDBACK, None).await?,
+        };
+        let mut items = Vec::with_capacity(rows.len());
+        for (_, raw) in rows {
+            items.push(decode_json(&raw)?);
+        }
+        items.sort_by_key(SeasonFeedback::season_key);
+        Ok(items)
+    }
+
+    async fn delete_season_feedback(&self, key: SeasonKey) -> StoreResult<bool> {
+        self.engine
+            .delete_raw(STORE_SEASON_FEEDBACK, &season_key(key))
+            .await
+    }
+
+    async fn get_custom_list(&self, id: &str) -> StoreResult<Option<CustomList>> {
+        match self.engine.get_raw(STORE_CUSTOM_LISTS, id).await? {
+            Some(raw) => decode_json(&raw).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn put_custom_list(&self, list: CustomList) -> StoreResult<()> {
+        let raw = encode_json(&list)?;
+        self.engine.put_raw(STORE_CUSTOM_LISTS, &list.id, raw).await
+    }
+
+    async fn list_custom_lists(&self) -> StoreResult<Vec<CustomList>> {
+        let rows = self.engine.list_raw(STORE_CUSTOM_LISTS, None).await?;
+        let mut lists: Vec<CustomList> = Vec::with_capacity(rows.len());
+        for (_, raw) in rows {
+            lists.push(decode_json(&raw)?);
+        }
+        lists.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        Ok(lists)
+    }
+
+    async fn delete_custom_list(&self, id: &str) -> StoreResult<bool> {
+        self.engine.delete_raw(STORE_CUSTOM_LISTS, id).await
     }
 
     async fn get_settings(&self) -> StoreResult<Settings> {

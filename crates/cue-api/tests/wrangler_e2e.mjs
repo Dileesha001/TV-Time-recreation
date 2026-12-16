@@ -48,7 +48,9 @@ function startMockTmdbServer() {
   const fixtures = {
     "/search/multi": readFixture("search_multi.json"),
     "/tv/1001": readFixture("tv_details.json"),
+    "/tv/1001/watch/providers": readFixture("watch_providers.json"),
     "/movie/2001": readFixture("movie_details.json"),
+    "/movie/2001/watch/providers": readFixture("watch_providers.json"),
     "/tv/1001/season/1": readFixture("season_details.json"),
     "/trending/all/week": readFixture("trending.json"),
   };
@@ -327,6 +329,14 @@ async function runSuite() {
           check: (data) => {
             assert.equal(data.season_number, 1);
             assert.equal(data.episodes.length, 3);
+          },
+        },
+        {
+          path: "/api/providers/tv/1001",
+          mockPath: "/tv/1001/watch/providers",
+          check: (data) => {
+            assert.ok(data.results && data.results.US);
+            assert.equal(data.results.US.flatrate[0].provider_name, "Harbor+");
           },
         },
         {

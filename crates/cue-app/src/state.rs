@@ -7,15 +7,24 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use cue_core::{
-    Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, Settings, Store, StoreResult,
-    ThemePreference, Title, TitleId, TitleKind, TrackedTitle, TrackingState, WatchChangeSet,
-    WatchedEpisode, has_aired, mark_movie, mark_season, mark_show, mark_up_to, rewatch_episode,
+    CustomList, Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, RefreshConfig, SeasonFeedback,
+    SeasonKey, Settings, Store, StoreResult, ThemePreference, Title, TitleId, TitleKind,
+    TrackedTitle, TrackingState, WatchChangeSet, WatchedEpisode, add_title_to_list,
+    create_custom_list, has_aired, mark_movie, mark_season, mark_show, mark_up_to, move_list_item,
+    plan_watching_refresh, remove_title_from_list, rename_custom_list, rewatch_episode,
     undo_watch_change, unmark_episode, unmark_movie,
 };
-use cue_tmdb::{map_episode, map_movie_details, map_season_episodes, map_tv_details};
+use cue_tmdb::{
+    TmdbMediaSummary, map_episode, map_movie_details, map_season_episodes, map_tv_details,
+    map_watch_providers_response,
+};
 
 use crate::api::{ApiClient, ApiClientError, tmdb_image_url};
 use crate::clock::{local_today, now_utc};
+use crate::local_cache::{
+    CachedTrending, is_trending_fresh, load_cached_trending, load_refresh_log,
+    save_cached_trending, save_refresh_log,
+};
 use crate::pwa::{PwaStatus, install_pwa_listener, read_pwa_status};
 use crate::storage::AppStore;
 use crate::storage_safety::{StorageHealth, probe_and_persist_storage};
@@ -215,6 +224,10 @@ pub struct AppState {
     pub episodes: Signal<BTreeMap<TitleId, Vec<Episode>>>,
     pub watched: Signal<Vec<WatchedEpisode>>,
     pub episode_feedback: Signal<BTreeMap<EpisodeKey, EpisodeFeedback>>,
+    pub season_feedback: Signal<BTreeMap<SeasonKey, SeasonFeedback>>,
+    pub custom_lists: Signal<Vec<CustomList>>,
+    pub trending_items: Signal<Vec<TmdbMediaSummary>>,
+    pub trending_fetched_at_ms: Signal<Option<i64>>,
     pub settings: Signal<Settings>,
     pub undo: Signal<Option<UndoBanner>>,
     pub undo_seq: Signal<u64>,
@@ -236,6 +249,17 @@ impl AppState {
         let episodes = use_signal(BTreeMap::new);
         let watched = use_signal(Vec::new);
         let episode_feedback = use_signal(BTreeMap::new);
+        let season_feedback = use_signal(BTreeMap::new);
+        let custom_lists = use_signal(Vec::new);
+        let initial_trending = load_cached_trending();
+        let trending_items = use_signal(|| {
+            initial_trending
+                .as_ref()
+                .map(|c| c.items.clone())
+                .unwrap_or_default()
+        });
+        let trending_fetched_at_ms =
+            use_signal(|| initial_trending.as_ref().map(|c| c.fetched_at_ms));
         let settings = use_signal(Settings::default);
         let undo = use_signal(|| None);
         let undo_seq = use_signal(|| 0_u64);
@@ -255,6 +279,10 @@ impl AppState {
             episodes,
             watched,
             episode_feedback,
+            season_feedback,
+            custom_lists,
+            trending_items,
+            trending_fetched_at_ms,
             settings,
             undo,
             undo_seq,
@@ -275,6 +303,7 @@ impl AppState {
                 st.open_and_hydrate().await;
                 let health = probe_and_persist_storage().await;
                 st.storage_health.set(health);
+                st.run_background_watching_refresh().await;
             });
         });
 
@@ -327,6 +356,16 @@ impl AppState {
                 .map(|item| (item.episode_key(), item))
                 .collect();
             self.episode_feedback.set(map);
+        }
+        if let Ok(sf_list) = store.list_season_feedback(None).await {
+            let map = sf_list
+                .into_iter()
+                .map(|item| (item.season_key(), item))
+                .collect();
+            self.season_feedback.set(map);
+        }
+        if let Ok(lists) = store.list_custom_lists().await {
+            self.custom_lists.set(lists);
         }
         if let Ok(loaded_settings) = store.get_settings().await {
             self.settings.set(loaded_settings);
@@ -917,8 +956,352 @@ impl AppState {
         self.episodes.set(BTreeMap::new());
         self.watched.set(Vec::new());
         self.episode_feedback.set(BTreeMap::new());
+        self.season_feedback.set(BTreeMap::new());
+        self.custom_lists.set(Vec::new());
         self.settings.set(Settings::default());
         Ok(())
+    }
+
+    /// Saves private rating (1..=5) and private note for a tracked title.
+    pub fn save_title_feedback(
+        &mut self,
+        title_id: TitleId,
+        rating: Option<u8>,
+        note: Option<String>,
+    ) {
+        let clamped_rating = rating.map(|r| r.clamp(1, 5));
+        let cleaned_note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        let now = now_utc();
+        let mut record = self
+            .tracked
+            .peek()
+            .get(&title_id)
+            .cloned()
+            .unwrap_or(TrackedTitle {
+                title_id,
+                state: TrackingState::Planned,
+                added_at: now,
+                rating: None,
+                note: None,
+            });
+        record.rating = clamped_rating;
+        record.note = cleaned_note;
+        self.tracked.write().insert(title_id, record.clone());
+
+        let store = self.store.read().clone();
+        let mut state = *self;
+        spawn_forever(async move {
+            if let Err(err) = store.put_tracked_title(record).await {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t save title rating ({err}).")));
+            }
+        });
+    }
+
+    /// Saves or clears personal rating (1..=5), private note, and prompt dismissal for a TV season.
+    pub fn save_season_feedback(
+        &mut self,
+        title_id: TitleId,
+        season: u32,
+        rating: Option<u8>,
+        note: Option<String>,
+        prompt_dismissed: bool,
+    ) {
+        let key = SeasonKey { title_id, season };
+        let clamped_rating = rating.map(|r| r.clamp(1, 5));
+        let cleaned_note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        let feedback = SeasonFeedback {
+            title_id,
+            season,
+            rating: clamped_rating,
+            note: cleaned_note,
+            prompt_dismissed,
+            updated_at: now_utc(),
+        };
+
+        let remove_record = feedback.is_empty();
+        if remove_record {
+            self.season_feedback.write().remove(&key);
+        } else {
+            self.season_feedback.write().insert(key, feedback.clone());
+        }
+
+        let store = self.store.read().clone();
+        let mut state = *self;
+        spawn_forever(async move {
+            let res = if remove_record {
+                store.delete_season_feedback(key).await.map(|_| ())
+            } else {
+                store.put_season_feedback(feedback).await
+            };
+            if let Err(err) = res {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t save season rating ({err}).")));
+            }
+        });
+    }
+
+    /// Creates a new custom list locally.
+    pub fn create_list(&mut self, name: &str, description: Option<&str>) -> Option<CustomList> {
+        let existing_ids: Vec<String> = self
+            .custom_lists
+            .peek()
+            .iter()
+            .map(|l| l.id.clone())
+            .collect();
+        let list = create_custom_list(name, description, &existing_ids, now_utc())?;
+        self.custom_lists.write().push(list.clone());
+        let store = self.store.read().clone();
+        let mut state = *self;
+        let to_save = list.clone();
+        spawn_forever(async move {
+            if let Err(err) = store.put_custom_list(to_save).await {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t save custom list ({err}).")));
+            }
+        });
+        Some(list)
+    }
+
+    /// Renames an existing custom list.
+    pub fn rename_list(&mut self, list_id: &str, new_name: &str) {
+        let now = now_utc();
+        let updated = {
+            let mut lists = self.custom_lists.write();
+            if let Some(list) = lists.iter_mut().find(|l| l.id == list_id)
+                && rename_custom_list(list, new_name, now)
+            {
+                Some(list.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(list) = updated {
+            let store = self.store.read().clone();
+            let mut state = *self;
+            spawn_forever(async move {
+                if let Err(err) = store.put_custom_list(list).await {
+                    state
+                        .last_error
+                        .set(Some(format!("Couldn’t rename list ({err}).")));
+                }
+            });
+        }
+    }
+
+    /// Deletes a custom list by ID.
+    pub fn delete_list(&mut self, list_id: &str) {
+        self.custom_lists.write().retain(|l| l.id != list_id);
+        let id_owned = list_id.to_string();
+        let store = self.store.read().clone();
+        let mut state = *self;
+        spawn_forever(async move {
+            if let Err(err) = store.delete_custom_list(&id_owned).await {
+                state
+                    .last_error
+                    .set(Some(format!("Couldn’t delete list ({err}).")));
+            }
+        });
+    }
+
+    /// Adds a title to a custom list.
+    pub fn add_to_list(&mut self, list_id: &str, title_id: TitleId) {
+        let now = now_utc();
+        let updated = {
+            let mut lists = self.custom_lists.write();
+            if let Some(list) = lists.iter_mut().find(|l| l.id == list_id)
+                && add_title_to_list(list, title_id, now)
+            {
+                Some(list.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(list) = updated {
+            let store = self.store.read().clone();
+            let mut state = *self;
+            spawn_forever(async move {
+                if let Err(err) = store.put_custom_list(list).await {
+                    state
+                        .last_error
+                        .set(Some(format!("Couldn’t update list ({err}).")));
+                }
+            });
+        }
+    }
+
+    /// Removes a title from a custom list.
+    pub fn remove_from_list(&mut self, list_id: &str, title_id: TitleId) {
+        let now = now_utc();
+        let updated = {
+            let mut lists = self.custom_lists.write();
+            if let Some(list) = lists.iter_mut().find(|l| l.id == list_id)
+                && remove_title_from_list(list, title_id, now)
+            {
+                Some(list.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(list) = updated {
+            let store = self.store.read().clone();
+            let mut state = *self;
+            spawn_forever(async move {
+                if let Err(err) = store.put_custom_list(list).await {
+                    state
+                        .last_error
+                        .set(Some(format!("Couldn’t update list ({err}).")));
+                }
+            });
+        }
+    }
+
+    /// Moves an item inside a custom list from `from_idx` to `to_idx`.
+    pub fn move_list_item_at(&mut self, list_id: &str, from_idx: usize, to_idx: usize) {
+        let now = now_utc();
+        let updated = {
+            let mut lists = self.custom_lists.write();
+            if let Some(list) = lists.iter_mut().find(|l| l.id == list_id)
+                && move_list_item(list, from_idx, to_idx, now)
+            {
+                Some(list.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(list) = updated {
+            let store = self.store.read().clone();
+            let mut state = *self;
+            spawn_forever(async move {
+                if let Err(err) = store.put_custom_list(list).await {
+                    state
+                        .last_error
+                        .set(Some(format!("Couldn’t reorder list ({err}).")));
+                }
+            });
+        }
+    }
+
+    /// Imports a shared `cue-list` v1 payload into the local library & custom lists.
+    pub async fn import_shared_list(
+        &mut self,
+        share: cue_core::CustomListShare,
+    ) -> Result<String, String> {
+        let store = self.store.read().clone();
+        for title in share.titles {
+            let tid = title.id();
+            if !self.titles.peek().contains_key(&tid) {
+                store
+                    .put_title(title.clone())
+                    .await
+                    .map_err(|e| format!("Couldn’t save shared title ({e})."))?;
+                self.titles.write().insert(tid, title);
+            }
+        }
+
+        let mut list = share.list;
+        let existing_ids: Vec<String> = self
+            .custom_lists
+            .peek()
+            .iter()
+            .map(|l| l.id.clone())
+            .collect();
+        if existing_ids.contains(&list.id) {
+            list.id = format!("{}-imported-{}", list.id, now_utc().timestamp().max(0));
+        }
+
+        store
+            .put_custom_list(list.clone())
+            .await
+            .map_err(|e| format!("Couldn’t import list ({e})."))?;
+        let name = list.name.clone();
+        self.custom_lists.write().push(list);
+        Ok(name)
+    }
+
+    /// Refreshes Discover weekly trending items when empty or older than 6 hours (unless forced).
+    pub async fn refresh_trending_if_needed(&mut self, force: bool) -> Result<(), ApiClientError> {
+        let now_ms = now_utc().timestamp_millis();
+        if !force
+            && !self.trending_items.peek().is_empty()
+            && self
+                .trending_fetched_at_ms
+                .peek()
+                .is_some_and(|ts| is_trending_fresh(ts, now_ms))
+        {
+            return Ok(());
+        }
+
+        if *self.is_offline.peek() {
+            return Err(ApiClientError::Offline);
+        }
+
+        let api = self.api_client();
+        match api.get_trending().await {
+            Ok(resp) => {
+                let items: Vec<TmdbMediaSummary> = resp
+                    .results
+                    .into_iter()
+                    .filter(|item| matches!(item.media_type.as_deref(), Some("tv" | "movie")))
+                    .collect();
+                save_cached_trending(&CachedTrending {
+                    fetched_at_ms: now_ms,
+                    items: items.clone(),
+                });
+                self.trending_items.set(items);
+                self.trending_fetched_at_ms.set(Some(now_ms));
+                Ok(())
+            }
+            Err(err) => {
+                if matches!(err, ApiClientError::Offline) {
+                    self.is_offline.set(true);
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Throttled startup refresh for stale `Watching` TV shows (`4.9`).
+    pub async fn run_background_watching_refresh(&mut self) {
+        if *self.is_offline.peek() {
+            return;
+        }
+        let cfg = RefreshConfig::default();
+        let now = now_utc();
+        let mut log = load_refresh_log();
+        let queue = {
+            let tracked = self.tracked.peek();
+            let titles = self.titles.peek();
+            plan_watching_refresh(&tracked, &titles, &log, now, cfg)
+        };
+        if queue.is_empty() {
+            return;
+        }
+
+        for (idx, tid) in queue.into_iter().enumerate() {
+            if *self.is_offline.peek() {
+                break;
+            }
+            if idx > 0 {
+                #[cfg(target_arch = "wasm32")]
+                sleep_ms_browser(cfg.min_spacing_ms).await;
+            }
+            match self.refresh_title_from_api(tid).await {
+                Ok(()) => {
+                    log.insert(tid, now_utc());
+                    save_refresh_log(&log);
+                }
+                Err(
+                    ApiClientError::Offline
+                    | ApiClientError::RateLimited { .. }
+                    | ApiClientError::CacheOnly,
+                ) => break,
+                Err(_) => {}
+            }
+        }
     }
 
     /// Seeds 500 demo titles into the local store in debug builds only.
@@ -944,6 +1327,12 @@ impl AppState {
                     let details = api.get_tv_details(id.tmdb_id).await?;
                     let mut title = map_tv_details(&details)
                         .map_err(|err| ApiClientError::Decode(err.to_string()))?;
+                    if title.details.watch_providers.is_empty()
+                        && let Ok(wp_resp) =
+                            api.get_watch_providers(TitleKind::Tv, id.tmdb_id).await
+                    {
+                        title.details.watch_providers = map_watch_providers_response(&wp_resp);
+                    }
                     title.tint = existing_tint;
                     if title.tint.is_none() {
                         title.tint = Some(resolve_tint(&title).await);
@@ -995,6 +1384,12 @@ impl AppState {
                     let details = api.get_movie_details(id.tmdb_id).await?;
                     let mut title = map_movie_details(&details)
                         .map_err(|err| ApiClientError::Decode(err.to_string()))?;
+                    if title.details.watch_providers.is_empty()
+                        && let Ok(wp_resp) =
+                            api.get_watch_providers(TitleKind::Movie, id.tmdb_id).await
+                    {
+                        title.details.watch_providers = map_watch_providers_response(&wp_resp);
+                    }
                     title.tint = existing_tint;
                     if title.tint.is_none() {
                         title.tint = Some(resolve_tint(&title).await);

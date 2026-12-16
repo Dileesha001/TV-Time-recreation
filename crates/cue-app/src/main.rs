@@ -8,6 +8,7 @@ mod crash;
 #[cfg(debug_assertions)]
 mod demo;
 mod library_logic;
+mod local_cache;
 mod pwa;
 mod sanitize;
 mod screens;

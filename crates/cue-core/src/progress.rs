@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Episode, Title, TitleId, TitleKind, WatchedEpisode};
+use crate::model::{Episode, SeasonFeedback, Title, TitleId, TitleKind, WatchedEpisode};
 use crate::store::{Store, StoreResult};
 use crate::up_next::has_aired;
 
@@ -197,17 +197,58 @@ pub async fn get_title_progress<S: Store>(
     )))
 }
 
+/// Returns `true` when `season` is fully aired and watched, not yet rated or dismissed, and `quiet_mode` is off.
+pub fn should_show_season_rating_prompt(
+    episodes: &[Episode],
+    watched: &[WatchedEpisode],
+    feedback: Option<&SeasonFeedback>,
+    season: u32,
+    today: NaiveDate,
+    quiet_mode: bool,
+) -> bool {
+    if quiet_mode || season == 0 {
+        return false;
+    }
+    if let Some(fb) = feedback
+        && (fb.rating.is_some() || fb.prompt_dismissed)
+    {
+        return false;
+    }
+
+    let mut season_eps: Vec<&Episode> = episodes.iter().filter(|e| e.season == season).collect();
+    if season_eps.is_empty() {
+        return false;
+    }
+    season_eps.sort_by_key(|e| e.number);
+    season_eps.dedup_by_key(|e| e.number);
+
+    let all_aired = season_eps.iter().all(|e| has_aired(e.air_date, today));
+    if !all_aired {
+        return false;
+    }
+
+    let watched_nums: BTreeSet<u32> = watched
+        .iter()
+        .filter(|w| w.season == season)
+        .map(|w| w.number)
+        .collect();
+    season_eps.iter().all(|e| watched_nums.contains(&e.number))
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::{DateTime, NaiveDate, Utc};
     use futures_executor::block_on;
 
-    use crate::model::{Episode, Title, TitleId, TitleKind, TitleStatus, WatchedEpisode};
+    use crate::model::{
+        Episode, SeasonFeedback, Title, TitleId, TitleKind, TitleStatus, WatchedEpisode,
+    };
     use crate::store::{MemoryStore, Store};
 
     use super::{
         Progress, SeasonProgress, calculate_all_seasons_progress, calculate_season_progress,
         calculate_show_progress, calculate_title_progress, get_title_progress,
+        should_show_season_rating_prompt,
     };
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
@@ -285,6 +326,44 @@ mod tests {
             }
         );
         assert_eq!(p.remaining(), 3);
+    }
+
+    #[test]
+    fn season_rating_prompt_respects_completion_dismissal_and_quiet_mode() {
+        let id = TitleId::tv(95396);
+        let today = d(2026, 12, 16);
+        let episodes = vec![
+            ep(id, 1, 1, Some(d(2024, 1, 1))),
+            ep(id, 1, 2, Some(d(2024, 1, 8))),
+        ];
+        let watched = vec![
+            WatchedEpisode::episode(id, 1, 1, ts(1_700_000_100)),
+            WatchedEpisode::episode(id, 1, 2, ts(1_700_000_200)),
+        ];
+
+        assert!(should_show_season_rating_prompt(
+            &episodes, &watched, None, 1, today, false
+        ));
+        assert!(!should_show_season_rating_prompt(
+            &episodes, &watched, None, 1, today, true
+        ));
+
+        let dismissed = SeasonFeedback {
+            title_id: id,
+            season: 1,
+            rating: None,
+            note: None,
+            prompt_dismissed: true,
+            updated_at: ts(1_700_000_300),
+        };
+        assert!(!should_show_season_rating_prompt(
+            &episodes,
+            &watched,
+            Some(&dismissed),
+            1,
+            today,
+            false
+        ));
     }
 
     #[test]

@@ -1377,6 +1377,68 @@ p {{
         border-radius: 12px;
     }}
 }}
+
+/* Phase 4: Calendar, Stats, Custom lists */
+.cue-calendar-nav {{
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}}
+
+.cue-calendar-days {{
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}}
+
+.cue-cal-day.is-today {{
+    border-color: var(--accent);
+}}
+
+.cue-cal-day-header {{
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+}}
+
+.cue-stats-grid {{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}}
+
+.cue-stat-card {{
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}}
+
+.cue-stat-value {{
+    font-family: var(--font-display);
+    font-size: var(--fs-26);
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1.15;
+}}
+
+.cue-genre-list {{
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}}
+
+.cue-genre-item {{
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}}
+
+.cue-season-rate-row {{
+    border-color: var(--accent);
+}}
 "#
     )
 }

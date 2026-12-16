@@ -9,8 +9,8 @@ use std::rc::Rc;
 use chrono::{DateTime, Utc};
 
 use cue_core::{
-    Episode, EpisodeFeedback, EpisodeKey, MemoryStore, Settings, Store, StoreResult, Title,
-    TitleId, TrackedTitle, WatchedEpisode,
+    CustomList, Episode, EpisodeFeedback, EpisodeKey, MemoryStore, SeasonFeedback, SeasonKey,
+    Settings, Store, StoreResult, Title, TitleId, TrackedTitle, WatchedEpisode,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -247,6 +247,73 @@ impl Store for AppStore {
             #[cfg(target_arch = "wasm32")]
             Self::IndexedDb(s) => s.delete_episode_feedback(key).await,
             Self::Memory(s) => s.delete_episode_feedback(key).await,
+        }
+    }
+
+    async fn get_season_feedback(&self, key: SeasonKey) -> StoreResult<Option<SeasonFeedback>> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.get_season_feedback(key).await,
+            Self::Memory(s) => s.get_season_feedback(key).await,
+        }
+    }
+
+    async fn put_season_feedback(&self, feedback: SeasonFeedback) -> StoreResult<()> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.put_season_feedback(feedback).await,
+            Self::Memory(s) => s.put_season_feedback(feedback).await,
+        }
+    }
+
+    async fn list_season_feedback(
+        &self,
+        title_id: Option<TitleId>,
+    ) -> StoreResult<Vec<SeasonFeedback>> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.list_season_feedback(title_id).await,
+            Self::Memory(s) => s.list_season_feedback(title_id).await,
+        }
+    }
+
+    async fn delete_season_feedback(&self, key: SeasonKey) -> StoreResult<bool> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.delete_season_feedback(key).await,
+            Self::Memory(s) => s.delete_season_feedback(key).await,
+        }
+    }
+
+    async fn get_custom_list(&self, id: &str) -> StoreResult<Option<CustomList>> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.get_custom_list(id).await,
+            Self::Memory(s) => s.get_custom_list(id).await,
+        }
+    }
+
+    async fn put_custom_list(&self, list: CustomList) -> StoreResult<()> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.put_custom_list(list).await,
+            Self::Memory(s) => s.put_custom_list(list).await,
+        }
+    }
+
+    async fn list_custom_lists(&self) -> StoreResult<Vec<CustomList>> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.list_custom_lists().await,
+            Self::Memory(s) => s.list_custom_lists().await,
+        }
+    }
+
+    async fn delete_custom_list(&self, id: &str) -> StoreResult<bool> {
+        match self {
+            #[cfg(target_arch = "wasm32")]
+            Self::IndexedDb(s) => s.delete_custom_list(id).await,
+            Self::Memory(s) => s.delete_custom_list(id).await,
         }
     }
 

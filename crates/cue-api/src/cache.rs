@@ -29,7 +29,7 @@ impl CachePolicy {
                 stale_window_secs: SEARCH_STALE_WINDOW_SECS,
                 use_kv: false,
             },
-            ApiRoute::Title { .. } => Self {
+            ApiRoute::Title { .. } | ApiRoute::Providers { .. } => Self {
                 fresh_ttl_secs: TITLE_FRESH_TTL_SECS,
                 stale_window_secs: LONG_STALE_WINDOW_SECS,
                 use_kv: true,

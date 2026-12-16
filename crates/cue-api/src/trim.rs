@@ -179,6 +179,16 @@ pub fn trim_movie_details(raw_json: &str) -> Result<String, ApiError> {
     serde_json::to_string(&parsed).map_err(|_| ApiError::internal())
 }
 
+/// Trims a TMDB `/3/{kind}/{id}/watch/providers` response via `cue_tmdb::TmdbWatchProvidersResponse`.
+pub fn trim_watch_providers_response(raw_json: &str) -> Result<String, ApiError> {
+    let parsed: TmdbWatchProvidersResponse =
+        serde_json::from_str(raw_json).map_err(|_| ApiError::upstream_invalid_json())?;
+    let mut wrapped = Some(parsed);
+    trim_watch_providers(&mut wrapped);
+    let cleaned = wrapped.unwrap_or_default();
+    serde_json::to_string(&cleaned).map_err(|_| ApiError::internal())
+}
+
 /// Trims a TMDB `/3/tv/{id}/season/{n}` response via `cue_tmdb::TmdbSeasonDetails`.
 pub fn trim_season_details(raw_json: &str) -> Result<String, ApiError> {
     let mut parsed: TmdbSeasonDetails =
@@ -212,6 +222,7 @@ pub fn trim_for_route(route: &ApiRoute, raw_json: &str) -> Result<String, ApiErr
             kind: TitleKindParam::Movie,
             ..
         } => trim_movie_details(raw_json),
+        ApiRoute::Providers { .. } => trim_watch_providers_response(raw_json),
         ApiRoute::Season { .. } => trim_season_details(raw_json),
         ApiRoute::Trending => trim_trending_response(raw_json),
         ApiRoute::Health => Err(ApiError::internal()),
