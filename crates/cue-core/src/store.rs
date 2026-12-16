@@ -746,6 +746,7 @@ pub mod contract {
             region: "CA".to_string(),
             quiet_mode: true,
             units: RuntimeUnits::HoursAndMinutes,
+            ..Settings::default()
         };
         store.put_settings(custom.clone()).await.unwrap();
         assert_eq!(store.get_settings().await.unwrap(), custom);

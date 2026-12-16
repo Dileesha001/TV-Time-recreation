@@ -149,6 +149,7 @@ fn arb_settings() -> impl Strategy<Value = Settings> {
             region,
             quiet_mode,
             units,
+            ..Settings::default()
         })
 }
 

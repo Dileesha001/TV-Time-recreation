@@ -9,12 +9,14 @@ use cue_core::{
     calculate_title_progress,
 };
 
-use crate::api::tmdb_image_url;
+use crate::api::{ApiClientError, tmdb_image_url};
 use crate::app::Route;
 use crate::clock::local_today;
+use crate::components::list_pane::DesktopListPane;
 use crate::components::poster::Poster;
 use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
+use crate::sanitize::{safe_hex_color, safe_https_url};
 use crate::screens::episode::format_tmdb_rating;
 use crate::screens::series_end::{is_final_aired_episode, season_finishes_aired_episodes};
 use crate::state::AppState;
@@ -84,8 +86,11 @@ fn render_provider_group(label: &str, list: &[WatchProvider]) -> Element {
                                     img {
                                         src: "{url}",
                                         alt: "{pname}",
+                                        width: "22",
+                                        height: "22",
                                         class: "cue-provider-logo",
                                         loading: "lazy",
+                                        decoding: "async",
                                     }
                                 }
                                 span { "{pname}" }
@@ -141,8 +146,6 @@ fn tracking_to_str(state: TrackingState) -> &'static str {
 
 #[component]
 pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
-    let mut state = use_context::<AppState>();
-    let nav = use_navigator();
     let Some(parsed_kind) = parse_kind(&kind) else {
         return rsx! {
             div { class: "cue-notice", role: "alert",
@@ -154,8 +157,32 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
         };
     };
 
+    let active_id = TitleId::new(parsed_kind, id);
+    rsx! {
+        div { class: "cue-split-layout",
+            div { class: "cue-split-list cue-split-list-desktop-only",
+                DesktopListPane { active_id: Some(active_id) }
+            }
+            div { class: "cue-split-detail cue-split-detail-always",
+                TitleDetailBody { kind: parsed_kind, id, embedded: false }
+            }
+        }
+    }
+}
+
+/// Reusable title detail body used both on `/title/:kind/:id` and inside wide-screen split panes.
+#[component]
+pub fn TitleDetailBody(
+    kind: TitleKind,
+    id: u64,
+    #[props(default = false)] embedded: bool,
+) -> Element {
+    let mut state = use_context::<AppState>();
+    let nav = use_navigator();
+    let parsed_kind = kind;
     let title_id = TitleId::new(parsed_kind, id);
     let mut refresh_error = use_signal(|| None::<String>);
+    let mut refresh_was_offline = use_signal(|| false);
     let mut refreshing = use_signal(|| false);
     let mut selected_season = use_signal(|| None::<u32>);
     let mut fetched_for = use_signal(|| None::<TitleId>);
@@ -167,6 +194,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
         fetched_for.set(Some(title_id));
         selected_season.set(None);
         refresh_error.set(None);
+        refresh_was_offline.set(false);
         refreshing.set(true);
 
         let mut st = state;
@@ -174,6 +202,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
             let res = st.refresh_title_from_api(title_id).await;
             refreshing.set(false);
             if let Err(err) = res {
+                refresh_was_offline.set(matches!(err, ApiClientError::Offline));
                 refresh_error.set(Some(err.user_message()));
             }
         });
@@ -197,8 +226,10 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
 
     let Some(title) = title_opt else {
         return rsx! {
-            header { class: "cue-top-bar",
-                Link { to: Route::UpNext {}, class: "cue-text-link", "← Back" }
+            if !embedded {
+                header { class: "cue-top-bar",
+                    Link { to: Route::UpNext {}, class: "cue-text-link", "← Back" }
+                }
             }
             if *refreshing.read() {
                 div { class: "cue-notice", role: "status", "Loading title…" }
@@ -214,8 +245,14 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
 
     let header_tint = title
         .tint
-        .clone()
+        .as_deref()
+        .and_then(safe_hex_color)
+        .map(ToOwned::to_owned)
         .unwrap_or_else(|| fallback_tint_for_id(title_id));
+    let kind_slug = match parsed_kind {
+        TitleKind::Tv => "tv".to_string(),
+        TitleKind::Movie => "movie".to_string(),
+    };
     let year_part = title
         .first_air_date
         .map(|d| d.format("%Y").to_string())
@@ -272,13 +309,23 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
         || !details.cast.is_empty()
         || selected_providers.is_some();
 
+    let banner_class = if embedded {
+        "cue-title-banner is-embedded"
+    } else {
+        "cue-title-banner"
+    };
+
     rsx! {
         section {
-            class: "cue-title-banner",
+            class: "{banner_class}",
             style: "background: {header_tint};",
             div { class: "cue-title-banner-nav",
-                Link { to: Route::UpNext {}, "← Next" }
-                Link { to: Route::Library {}, "Library" }
+                if embedded {
+                    Link { to: Route::TitleDetail { kind: kind_slug, id }, "Open full page →" }
+                } else {
+                    Link { to: Route::UpNext {}, "← Next" }
+                    Link { to: Route::Library {}, "Library" }
+                }
             }
             div { class: "cue-title-hero",
                 Poster {
@@ -286,7 +333,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                     name: title.name.clone(),
                     poster_path: title.poster_path.clone(),
                     tint: Some(header_tint.clone()),
-                    size: "w185",
+                    size: "w342",
                     large: true,
                 }
                 div { style: "flex: 1; min-width: 0;",
@@ -347,9 +394,13 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
             }
         }
 
-        OfflineBanner {}
+        if !embedded {
+            OfflineBanner {}
+        }
 
-        if let Some(_msg) = err_banner {
+        if let Some(_msg) = err_banner
+            && !*refresh_was_offline.read()
+        {
             ErrorBanner {
                 message: COPY_LOAD_ERROR.to_string(),
                 on_retry: move |_| fetched_for.set(None),
@@ -428,7 +479,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                         if let Some((region_code, wp)) = selected_providers {
                             div { class: "cue-notice-row",
                                 span { class: "cue-page-sub cue-num", "Region: {region_code}" }
-                                if let Some(ref link) = wp.link {
+                                if let Some(ref link) = wp.link.as_deref().and_then(safe_https_url) {
                                     a {
                                         href: "{link}",
                                         target: "_blank",
@@ -493,8 +544,11 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                                                             img {
                                                                 src: "{url}",
                                                                 alt: "{cname}",
+                                                                width: "22",
+                                                                height: "22",
                                                                 class: "cue-provider-logo",
                                                                 loading: "lazy",
+                                                                decoding: "async",
                                                             }
                                                         }
                                                         span { "{cname}" }
@@ -524,7 +578,14 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                                         div { key: "cast-{aname}", class: "cue-guest-card",
                                             div { class: "cue-guest-avatar",
                                                 if let Some(url) = photo {
-                                                    img { src: "{url}", alt: "{aname}", loading: "lazy" }
+                                                    img {
+                                                        src: "{url}",
+                                                        alt: "{aname}",
+                                                        width: "64",
+                                                        height: "64",
+                                                        loading: "lazy",
+                                                        decoding: "async",
+                                                    }
                                                 } else {
                                                     "{initials}"
                                                 }
@@ -601,7 +662,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                                             nav.push(Route::SeriesEnd { id });
                                         }
                                     },
-                                    "Mark season"
+                                    "Mark season watched"
                                 }
                             }
                         }
@@ -618,7 +679,7 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                                         nav.push(Route::SeriesEnd { id });
                                     }
                                 },
-                                "Mark show"
+                                "Mark show watched"
                             }
                         }
                     }
@@ -677,7 +738,11 @@ pub fn TitleDetailScreen(kind: String, id: u64) -> Element {
                                         rsx! {
                                             TickButton {
                                                 pressed: is_watched,
-                                                aria_label: format!("Mark E{ep_num:02} {ep_name} watched"),
+                                                aria_label: if is_watched {
+                                                    format!("Unmark E{ep_num:02} {ep_name} watched")
+                                                } else {
+                                                    format!("Mark E{ep_num:02} {ep_name} watched")
+                                                },
                                                 on_tap: move |_| {
                                                     state.toggle_episode(ep_key);
                                                     if finishing_series {

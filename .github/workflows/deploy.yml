@@ -34,14 +34,25 @@ jobs:
           curl -fsSL "https://github.com/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz" | tar -xz -C "${HOME}/.cargo/bin"
           cargo binstall -y dioxus-cli@0.7.10
 
+      - name: Install wasm-opt (binaryen)
+        run: sudo apt-get update && sudo apt-get install -y binaryen
+
       - name: Build cue-app release WASM
         working-directory: crates/cue-app
-        run: dx build --release
+        run: dx build --release --debug-symbols false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Optimize WASM and generate SW shell manifest
+        run: |
+          for f in target/dx/cue-app/release/web/public/assets/*.wasm; do
+            wasm-opt -Oz --all-features "$f" -o "$f.opt"
+            mv "$f.opt" "$f"
+          done
+          node scripts/generate-sw-manifest.mjs
 
       - name: Deploy to Cloudflare Pages
         env:

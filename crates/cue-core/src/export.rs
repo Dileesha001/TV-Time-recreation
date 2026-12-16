@@ -836,6 +836,7 @@ mod tests {
                 region: "GB".to_string(),
                 quiet_mode: true,
                 units: RuntimeUnits::HoursAndMinutes,
+                ..Settings::default()
             })
             .await
             .unwrap();
@@ -927,6 +928,7 @@ mod tests {
                 region: "CA".to_string(),
                 quiet_mode: false,
                 units: RuntimeUnits::Minutes,
+                ..Settings::default()
             })
             .await
             .unwrap();

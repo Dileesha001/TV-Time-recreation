@@ -12,10 +12,13 @@ use cue_core::{
     has_aired,
 };
 
+use crate::api::ApiClientError;
 use crate::app::Route;
 use crate::clock::local_today;
+use crate::components::list_pane::DesktopListPane;
 use crate::components::poster::Poster;
 use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
+use crate::sanitize::safe_hex_color;
 use crate::state::AppState;
 use crate::tint::fallback_tint_for_id;
 
@@ -127,6 +130,7 @@ pub fn SeriesEndScreen(id: u64) -> Element {
 
     let mut refreshing = use_signal(|| false);
     let mut refresh_error = use_signal(|| None::<String>);
+    let mut refresh_was_offline = use_signal(|| false);
     let mut hydrated_id = use_signal(|| None::<u64>);
 
     let mut active_rating_id = use_signal(|| None::<u64>);
@@ -153,11 +157,13 @@ pub fn SeriesEndScreen(id: u64) -> Element {
         hydrated_id.set(Some(id));
         refreshing.set(true);
         refresh_error.set(None);
+        refresh_was_offline.set(false);
         let mut st = state;
         spawn(async move {
             let res = st.refresh_title_from_api(title_id).await;
             refreshing.set(false);
             if let Err(err) = res {
+                refresh_was_offline.set(matches!(err, ApiClientError::Offline));
                 refresh_error.set(Some(err.user_message()));
             }
         });
@@ -170,7 +176,9 @@ pub fn SeriesEndScreen(id: u64) -> Element {
         .unwrap_or_else(|| format!("Series #{id}"));
     let header_tint = title_opt
         .as_ref()
-        .and_then(|t| t.tint.clone())
+        .and_then(|t| t.tint.as_deref())
+        .and_then(safe_hex_color)
+        .map(ToOwned::to_owned)
         .unwrap_or_else(|| fallback_tint_for_id(title_id));
     let poster_path = title_opt.as_ref().and_then(|t| t.poster_path.clone());
 
@@ -207,28 +215,33 @@ pub fn SeriesEndScreen(id: u64) -> Element {
         .is_some_and(|t| t.state == TrackingState::Planned);
 
     rsx! {
-        section {
-            class: "cue-title-banner",
-            style: "background: {header_tint};",
-            div { class: "cue-title-banner-nav",
-                Link {
-                    to: Route::TitleDetail {
-                        kind: "tv".to_string(),
-                        id,
-                    },
-                    "← {show_name}"
-                }
-                Link { to: Route::UpNext {}, "Next" }
+        div { class: "cue-split-layout",
+            div { class: "cue-split-list cue-split-list-desktop-only",
+                DesktopListPane { active_id: Some(title_id) }
             }
-            div { class: "cue-title-hero",
-                Poster {
-                    title_id,
-                    name: show_name.clone(),
-                    poster_path,
-                    tint: Some(header_tint.clone()),
-                    size: "w185",
-                    large: true,
-                }
+            div { class: "cue-split-detail cue-split-detail-always",
+                section {
+                    class: "cue-title-banner",
+                    style: "background: {header_tint};",
+                    div { class: "cue-title-banner-nav",
+                        Link {
+                            to: Route::TitleDetail {
+                                kind: "tv".to_string(),
+                                id,
+                            },
+                            "← {show_name}"
+                        }
+                        Link { to: Route::UpNext {}, "Next" }
+                    }
+                    div { class: "cue-title-hero",
+                        Poster {
+                            title_id,
+                            name: show_name.clone(),
+                            poster_path,
+                            tint: Some(header_tint.clone()),
+                            size: "w342",
+                            large: true,
+                        }
                 div { style: "flex: 1; min-width: 0;",
                     h1 { "{show_name}" }
                     if let Some(ref prog) = progress_summary
@@ -244,7 +257,9 @@ pub fn SeriesEndScreen(id: u64) -> Element {
 
         OfflineBanner {}
 
-        if let Some(_msg) = err_banner {
+        if let Some(_msg) = err_banner
+            && (!*refresh_was_offline.read() || title_opt.is_none())
+        {
             ErrorBanner {
                 message: COPY_LOAD_ERROR.to_string(),
                 on_retry: move |_| hydrated_id.set(None),
@@ -392,6 +407,8 @@ pub fn SeriesEndScreen(id: u64) -> Element {
                 class: "cue-ep-nav-btn is-right",
                 span { class: "cue-page-sub", "Browse list" }
                 strong { "Go to Library →" }
+            }
+        }
             }
         }
     }

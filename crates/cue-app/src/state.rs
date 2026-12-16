@@ -15,7 +15,9 @@ use cue_tmdb::{map_episode, map_movie_details, map_season_episodes, map_tv_detai
 
 use crate::api::{ApiClient, ApiClientError, tmdb_image_url};
 use crate::clock::{local_today, now_utc};
+use crate::pwa::{PwaStatus, install_pwa_listener, read_pwa_status};
 use crate::storage::AppStore;
+use crate::storage_safety::{StorageHealth, probe_and_persist_storage};
 use crate::tint::fallback_tint_for_id;
 
 /// Reversible change stored in the 5-second Undo bar.
@@ -216,6 +218,9 @@ pub struct AppState {
     pub undo: Signal<Option<UndoBanner>>,
     pub undo_seq: Signal<u64>,
     pub api: Signal<ApiClient>,
+    pub pwa: Signal<PwaStatus>,
+    pub storage_health: Signal<StorageHealth>,
+    pub low_storage_dismissed: Signal<bool>,
 }
 
 impl AppState {
@@ -234,6 +239,9 @@ impl AppState {
         let undo = use_signal(|| None);
         let undo_seq = use_signal(|| 0_u64);
         let api = use_signal(ApiClient::default);
+        let pwa = use_signal(read_pwa_status);
+        let storage_health = use_signal(StorageHealth::default);
+        let low_storage_dismissed = use_signal(|| false);
 
         let state = Self {
             store,
@@ -250,6 +258,9 @@ impl AppState {
             undo,
             undo_seq,
             api,
+            pwa,
+            storage_health,
+            low_storage_dismissed,
         };
 
         use_effect(move || {
@@ -257,9 +268,12 @@ impl AppState {
                 return;
             }
             install_connectivity_listeners(state.is_offline);
+            install_pwa_listener(state.pwa);
             let mut st = state;
             spawn(async move {
                 st.open_and_hydrate().await;
+                let health = probe_and_persist_storage().await;
+                st.storage_health.set(health);
             });
         });
 
@@ -853,6 +867,26 @@ impl AppState {
         let mut next = self.settings.peek().clone();
         next.quiet_mode = quiet_mode;
         self.persist_settings(next);
+    }
+
+    /// Records the timestamp of the latest successful local backup export.
+    pub fn record_export_now(&mut self) {
+        let mut next = self.settings.peek().clone();
+        next.last_exported_at = Some(now_utc());
+        next.export_reminder_dismissed_at = None;
+        self.persist_settings(next);
+    }
+
+    /// Snoozes the monthly backup reminder for 30 days.
+    pub fn dismiss_export_reminder(&mut self) {
+        let mut next = self.settings.peek().clone();
+        next.export_reminder_dismissed_at = Some(now_utc());
+        self.persist_settings(next);
+    }
+
+    /// Dismisses the low-storage banner for the current session.
+    pub fn dismiss_low_storage_warning(&mut self) {
+        self.low_storage_dismissed.set(true);
     }
 
     /// Deletes all tracked data, cached titles/episodes, watch history, and settings on this device.

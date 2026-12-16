@@ -129,6 +129,7 @@ mod tests {
                 region: "GB".to_string(),
                 quiet_mode: true,
                 units: RuntimeUnits::HoursAndMinutes,
+                ..Settings::default()
             };
 
             store.put_title(title.clone()).await.unwrap();

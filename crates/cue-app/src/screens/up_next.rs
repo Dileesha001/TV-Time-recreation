@@ -14,6 +14,7 @@ use crate::clock::local_today;
 use crate::components::poster::Poster;
 use crate::components::status_banner::{COPY_EMPTY_UP_NEXT, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
+use crate::screens::title::TitleDetailBody;
 use crate::state::AppState;
 
 const SWIPE_THRESHOLD_PX: f64 = 72.0;
@@ -141,65 +142,83 @@ pub fn UpNextScreen() -> Element {
     };
 
     let has_any = !up_next_rows.is_empty() || !caught_up_rows.is_empty();
+    let preview_title_id = up_next_rows
+        .first()
+        .map(|r| r.title.id())
+        .or_else(|| caught_up_rows.first().map(|r| r.title.id()));
 
     rsx! {
-        header { class: "cue-top-bar",
-            div {
-                h1 { class: "cue-page-title", "Tonight" }
-                p { class: "cue-page-sub cue-num", "{today_subtitle}" }
-            }
-            Link { to: Route::Search {}, class: "cue-text-link", "Search" }
-        }
-
-        OfflineBanner {}
-
-        if let Some(err) = global_error {
-            ErrorBanner {
-                message: err,
-                on_dismiss: move |_| state.clear_error(),
-            }
-        }
-
-        if !has_any {
-            div { class: "cue-empty",
-                p { "{COPY_EMPTY_UP_NEXT}" }
-                div { style: "margin-top: 14px;",
-                    Link { to: Route::Search {}, class: "cue-btn cue-btn-accent", "Search titles" }
+        div { class: "cue-split-layout",
+            div { class: "cue-split-list",
+                header { class: "cue-top-bar",
+                    div {
+                        h1 { class: "cue-page-title", "Tonight" }
+                        p { class: "cue-page-sub cue-num", "{today_subtitle}" }
+                    }
+                    Link { to: Route::Search {}, class: "cue-text-link", "Search" }
                 }
-            }
-        } else {
-            if !up_next_rows.is_empty() {
-                div { class: "cue-list",
-                    for row in up_next_rows {
-                        UpNextRow { key: "{row.title.id().tmdb_id}-{row.title.kind:?}", row }
+
+                OfflineBanner {}
+
+                if let Some(err) = global_error {
+                    ErrorBanner {
+                        message: err,
+                        on_dismiss: move |_| state.clear_error(),
                     }
                 }
-            }
 
-            if !caught_up_rows.is_empty() {
-                h2 { class: "cue-section-heading", "Caught up" }
-                div { class: "cue-list",
-                    for item in caught_up_rows {
-                        {
-                            let (kind, id) = title_route_parts(item.title.id());
-                            rsx! {
-                                Link {
-                                    key: "cu-{kind}-{id}",
-                                    to: Route::TitleDetail { kind, id },
-                                    class: "cue-row",
-                                    Poster {
-                                        title_id: item.title.id(),
-                                        name: item.title.name.clone(),
-                                        poster_path: item.title.poster_path.clone(),
-                                        tint: item.title.tint.clone(),
-                                    }
-                                    div { class: "cue-row-info",
-                                        div { class: "cue-row-title", "{item.title.name}" }
-                                        div { class: "cue-row-meta", "{item.next_air_label}" }
+                if !has_any {
+                    div { class: "cue-empty",
+                        p { "{COPY_EMPTY_UP_NEXT}" }
+                        div { style: "margin-top: 14px;",
+                            Link { to: Route::Search {}, class: "cue-btn cue-btn-accent", "Search titles" }
+                        }
+                    }
+                } else {
+                    if !up_next_rows.is_empty() {
+                        div { class: "cue-list",
+                            for row in up_next_rows {
+                                UpNextRow { key: "{row.title.id().tmdb_id}-{row.title.kind:?}", row }
+                            }
+                        }
+                    }
+
+                    if !caught_up_rows.is_empty() {
+                        h2 { class: "cue-section-heading", "Caught up" }
+                        div { class: "cue-list",
+                            for item in caught_up_rows {
+                                {
+                                    let (kind, id) = title_route_parts(item.title.id());
+                                    rsx! {
+                                        Link {
+                                            key: "cu-{kind}-{id}",
+                                            to: Route::TitleDetail { kind, id },
+                                            class: "cue-row",
+                                            Poster {
+                                                title_id: item.title.id(),
+                                                name: item.title.name.clone(),
+                                                poster_path: item.title.poster_path.clone(),
+                                                tint: item.title.tint.clone(),
+                                            }
+                                            div { class: "cue-row-info",
+                                                div { class: "cue-row-title", "{item.title.name}" }
+                                                div { class: "cue-row-meta", "{item.next_air_label}" }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            div { class: "cue-split-detail",
+                if let Some(tid) = preview_title_id {
+                    TitleDetailBody { kind: tid.kind, id: tid.tmdb_id, embedded: true }
+                } else {
+                    div { class: "cue-empty",
+                        p { "Select or add a title to preview its details here." }
                     }
                 }
             }
@@ -307,7 +326,13 @@ fn UpNextRow(row: UpNextRowData) -> Element {
                         div { class: "cue-row-meta cue-num", "{subtitle}" }
                     }
                     div { class: "cue-progress-line cue-num",
-                        div { class: "cue-progress-track",
+                        div {
+                            class: "cue-progress-track",
+                            role: "progressbar",
+                            aria_valuenow: "{pct}",
+                            aria_valuemin: "0",
+                            aria_valuemax: "100",
+                            aria_label: "Show progress",
                             div { class: "cue-progress-fill", style: "width: {pct}%;" }
                         }
                         span { "{row.watched_aired} of {row.total_aired}" }

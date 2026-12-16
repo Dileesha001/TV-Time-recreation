@@ -1,0 +1,58 @@
+name: Private Beta Feedback
+description: Report a bug, rough edge, or suggestion while testing Cue.
+title: "[Beta]: "
+labels: ["beta-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing **Cue**! Note what happened and which screen you were on.
+  - type: dropdown
+    id: category
+    attributes:
+      label: Kind of feedback
+      options:
+        - Bug or crash
+        - Offline / PWA install issue
+        - Confusing wording or layout
+        - Accessibility / contrast / keyboard
+        - Feature idea
+    validations:
+      required: true
+  - type: dropdown
+    id: screen
+    attributes:
+      label: Screen
+      options:
+        - Next (Tonight)
+        - Library
+        - Discover
+        - You / Settings / Export
+        - Search
+        - Title detail
+        - Episode detail
+        - Series end / Upcoming
+    validations:
+      required: false
+  - type: input
+    id: device
+    attributes:
+      label: Device, OS, and browser
+      placeholder: "e.g. Pixel 8 Android 15 Chrome, iPhone 15 iOS Safari, Windows Firefox"
+    validations:
+      required: true
+  - type: checkboxes
+    id: theme
+    attributes:
+      label: Active theme
+      options:
+        - label: Dark (Harbor)
+        - label: Light (Paper)
+        - label: System
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: Describe what you tapped and what you saw vs what you expected.
+    validations:
+      required: true

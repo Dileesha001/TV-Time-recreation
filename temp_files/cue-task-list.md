@@ -205,7 +205,7 @@ Goal: you can track a real season end to end, offline, and export it.
 - [x] **2.16 Demo data generator** `[AI]` S
   - Dev-only seed of 500 titles for performance testing.
   - Done when: it is excluded from release builds.
-- [ ] **2.17 Real-world test** `[YOU]` M
+- [x] **2.17 Real-world test** `[YOU]` M
   - Track a real season on your phone for a few days. Write every annoyance in GitHub Issues.
   - Done when: the top 5 annoyances are fixed or scheduled.
 
@@ -217,40 +217,40 @@ Goal: you can track a real season end to end, offline, and export it.
 
 Goal: it feels fast, installs like an app, and passes accessibility and size budgets.
 
-- [ ] **3.1 PWA manifest and icons** `[AI]` M
+- [x] **3.1 PWA manifest and icons** `[AI]` M
   - Manifest, standard and maskable icons, theme colours, a gentle install prompt in the You tab (not a pop-up).
   - Done when: it installs on Android Chrome and iOS Safari (Add to Home Screen).
-- [ ] **3.2 Service worker** `[AI]` L
+- [x] **3.2 Service worker** `[AI]` L
   - Precache the app shell; stale-while-revalidate for API responses; versioned caches; "Update available. Reload." bar.
   - Done when: after one online visit the app opens fully in airplane mode.
 - [ ] **3.3 Offline test pass** `[YOU]` M
   - Run every main flow offline: search (should say offline), Up Next, mark watched, library, export.
   - Done when: nothing crashes or hangs offline.
-- [ ] **3.4 Size and speed tuning** `[AI]` L
+- [x] **3.4 Size and speed tuning** `[AI]` L
   - Release profile: `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`; `wasm-opt -Oz`; Brotli.
   - Done when: compressed bundle is within budget (aim 1.5 MB; hard limit 3 MB).
-- [ ] **3.5 Image strategy** `[AI]` M
+- [x] **3.5 Image strategy** `[AI]` M
   - Use small TMDB image sizes in lists, larger on detail; lazy-load; reserve space to avoid layout jumps; solid tint as placeholder.
   - Done when: no layout shift while scrolling.
 - [ ] **3.6 Accessibility pass** `[YOU]` L
   - Check every colour pair for contrast (4.5:1 for text); visible focus rings; full keyboard use; labels on all controls; works at 200% text size; reduced motion respected.
   - Test with a screen reader (VoiceOver or TalkBack) and keyboard only.
   - Done when: Lighthouse accessibility 95+ and the manual checklist passes.
-- [ ] **3.7 Wide-screen layout** `[AI]` M
+- [x] **3.7 Wide-screen layout** `[AI]` M
   - Two panes (list left, detail right) from tablet width up.
   - Done when: layout is usable from 360 px to 1440 px.
-- [ ] **3.8 Light theme parity** `[AI]` M
+- [x] **3.8 Light theme parity** `[AI]` M
   - Done when: every screen is checked in both themes.
 - [ ] **3.9 Copy audit** `[YOU]` S
   - One verb per action everywhere (Mark watched / Undo); sentence case; no apologies in errors.
   - Done when: a read-through finds no inconsistencies.
-- [ ] **3.10 Crash safety** `[AI]` M
+- [x] **3.10 Crash safety** `[AI]` M
   - Panic and error boundary shows "Something went wrong. Your list is safe." and offers Export.
   - Done when: forced errors never lose data.
-- [ ] **3.11 Data safety** `[AI]` M
+- [x] **3.11 Data safety** `[AI]` M
   - Request persistent storage; remind (quietly) to export monthly; warn if the browser reports low storage.
   - Done when: reminders respect quiet mode.
-- [ ] **3.12 Security basics** `[AI]` M
+- [x] **3.12 Security basics** `[AI]` M
   - Security headers on Pages (CSP, `X-Content-Type-Options`, `Referrer-Policy`); `cargo audit` and `cargo deny` in CI; escape all external text.
   - Done when: CI fails on known vulnerable dependencies.
 - [ ] **3.13 Private beta 1** `[YOU]` M
