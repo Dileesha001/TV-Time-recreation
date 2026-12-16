@@ -3,13 +3,13 @@
 use cue_api::error::{ApiError, OwnedErrorBody};
 use cue_api::trim::{
     trim_movie_details, trim_search_response, trim_season_details, trim_trending_response,
-    trim_tv_details,
+    trim_tv_details, trim_watch_providers_response,
 };
 use cue_core::{TitleId, TitleStatus};
 use cue_tmdb::{
     TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails, TmdbTrendingResponse,
-    TmdbTvDetails, map_movie_details, map_movie_summary, map_season_episodes, map_tv_details,
-    map_tv_summary,
+    TmdbTvDetails, TmdbWatchProvidersResponse, map_movie_details, map_movie_summary,
+    map_season_episodes, map_tv_details, map_tv_summary, map_watch_providers_response,
 };
 
 const SEARCH_MULTI_FIXTURE: &str = include_str!("../../cue-tmdb/tests/fixtures/search_multi.json");
@@ -19,6 +19,8 @@ const MOVIE_DETAILS_FIXTURE: &str =
 const SEASON_DETAILS_FIXTURE: &str =
     include_str!("../../cue-tmdb/tests/fixtures/season_details.json");
 const TRENDING_FIXTURE: &str = include_str!("../../cue-tmdb/tests/fixtures/trending.json");
+const WATCH_PROVIDERS_FIXTURE: &str =
+    include_str!("../../cue-tmdb/tests/fixtures/watch_providers.json");
 
 #[test]
 fn trimmed_search_response_matches_cue_tmdb_and_maps_to_core() {
@@ -99,6 +101,14 @@ fn trimmed_season_and_trending_match_cue_tmdb_and_map_to_core() {
             .name,
         "Northbound"
     );
+
+    let trimmed_wp =
+        trim_watch_providers_response(WATCH_PROVIDERS_FIXTURE).expect("trim watch providers");
+    let parsed_wp: TmdbWatchProvidersResponse =
+        serde_json::from_str(&trimmed_wp).expect("deserialize trimmed watch providers");
+    let mapped_wp = map_watch_providers_response(&parsed_wp);
+    assert!(mapped_wp.contains_key("US"));
+    assert!(!mapped_wp.contains_key("GB"));
 }
 
 #[test]

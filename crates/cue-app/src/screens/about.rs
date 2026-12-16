@@ -39,6 +39,17 @@ pub fn AboutScreen() -> Element {
             p { class: "cue-page-sub",
                 "This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
             }
+            p { class: "cue-page-sub", style: "margin-top: 8px;",
+                "Streaming and purchase watch options are sourced from "
+                a {
+                    href: "https://www.justwatch.com/",
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    class: "cue-text-link",
+                    "JustWatch"
+                }
+                " via TMDB."
+            }
         }
 
         section {

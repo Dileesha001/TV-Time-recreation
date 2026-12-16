@@ -60,10 +60,10 @@ pub fn AppShell() -> Element {
         });
     };
 
-    let is_next = matches!(current, Route::UpNext {});
-    let is_library = matches!(current, Route::Library {});
+    let is_next = matches!(current, Route::UpNext {} | Route::Calendar {});
+    let is_library = matches!(current, Route::Library {} | Route::Lists {});
     let is_discover = matches!(current, Route::Discover {});
-    let is_you = matches!(current, Route::You {});
+    let is_you = matches!(current, Route::You {} | Route::Stats {} | Route::About {});
 
     rsx! {
         a { href: "#main-content", class: "cue-skip-link", "Skip to content" }

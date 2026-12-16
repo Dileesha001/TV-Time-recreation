@@ -18,11 +18,14 @@ mod route_def {
 
     use crate::components::shell::AppShell;
     use crate::screens::about::AboutScreen as About;
+    use crate::screens::calendar::CalendarScreen as Calendar;
     use crate::screens::discover::DiscoverScreen as Discover;
     use crate::screens::episode::EpisodeDetailScreen as EpisodeDetail;
     use crate::screens::library::LibraryScreen as Library;
+    use crate::screens::lists::ListsScreen as Lists;
     use crate::screens::search::SearchScreen as Search;
     use crate::screens::series_end::SeriesEndScreen as SeriesEnd;
+    use crate::screens::stats::StatsScreen as Stats;
     use crate::screens::title::TitleDetailScreen as TitleDetail;
     use crate::screens::up_next::UpNextScreen as UpNext;
     use crate::screens::you::YouScreen as You;
@@ -35,6 +38,12 @@ mod route_def {
         UpNext {},
         #[route("/library")]
         Library {},
+        #[route("/lists")]
+        Lists {},
+        #[route("/calendar")]
+        Calendar {},
+        #[route("/stats")]
+        Stats {},
         #[route("/discover")]
         Discover {},
         #[route("/you")]

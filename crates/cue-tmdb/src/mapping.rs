@@ -158,12 +158,51 @@ fn map_provider_list(items: &[TmdbWatchProvider], cap: usize) -> Vec<WatchProvid
     out
 }
 
+fn map_genres(genres: &[crate::types::TmdbGenre]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for g in genres {
+        if let Some(name) = trimmed_non_empty(g.name.as_deref())
+            && seen.insert(name.clone())
+        {
+            out.push(name);
+            if out.len() >= 6 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn tv_runtime_minutes(episode_run_time: &[i32]) -> Option<u32> {
+    let valid: Vec<u32> = episode_run_time
+        .iter()
+        .filter_map(|&r| u32::try_from(r).ok())
+        .filter(|&r| r > 0)
+        .collect();
+    if valid.is_empty() {
+        None
+    } else {
+        let sum: u64 = valid.iter().map(|&r| u64::from(r)).sum();
+        u32::try_from(sum / valid.len() as u64)
+            .ok()
+            .filter(|&v| v > 0)
+    }
+}
+
 fn map_watch_providers(
     resp: Option<&TmdbWatchProvidersResponse>,
 ) -> BTreeMap<String, RegionWatchProviders> {
     let Some(resp) = resp else {
         return BTreeMap::new();
     };
+    map_watch_providers_response(resp)
+}
+
+/// Maps a standalone TMDB `/3/{kind}/{id}/watch/providers` response into per-region [`RegionWatchProviders`].
+pub fn map_watch_providers_response(
+    resp: &TmdbWatchProvidersResponse,
+) -> BTreeMap<String, RegionWatchProviders> {
     let mut out = BTreeMap::new();
     for (region, entry) in &resp.results {
         let region_code = region.trim().to_ascii_uppercase();
@@ -270,6 +309,8 @@ pub fn map_tv_details(details: &TmdbTvDetails) -> Result<Title, MappingError> {
             networks: map_companies(companies_src),
             cast: map_cast(details.credits.as_ref()),
             watch_providers: map_watch_providers(details.watch_providers.as_ref()),
+            genres: map_genres(&details.genres),
+            runtime_minutes: tv_runtime_minutes(&details.episode_run_time),
         },
     })
 }
@@ -306,6 +347,11 @@ pub fn map_movie_details(details: &TmdbMovieDetails) -> Result<Title, MappingErr
             networks: map_companies(&details.production_companies),
             cast: map_cast(details.credits.as_ref()),
             watch_providers: map_watch_providers(details.watch_providers.as_ref()),
+            genres: map_genres(&details.genres),
+            runtime_minutes: details
+                .runtime
+                .and_then(|r| u32::try_from(r).ok())
+                .filter(|&r| r > 0),
         },
     })
 }

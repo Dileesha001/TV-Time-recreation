@@ -132,6 +132,10 @@ pub struct TitleDetails {
     pub cast: Vec<CastMember>,
     #[serde(default)]
     pub watch_providers: BTreeMap<String, RegionWatchProviders>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub runtime_minutes: Option<u32>,
 }
 
 impl TitleDetails {
@@ -148,6 +152,8 @@ impl TitleDetails {
             && self.networks.is_empty()
             && self.cast.is_empty()
             && self.watch_providers.is_empty()
+            && self.genres.is_empty()
+            && self.runtime_minutes.is_none()
     }
 }
 
@@ -336,6 +342,57 @@ impl EpisodeFeedback {
             && self.mood.is_none()
             && self.note.as_deref().is_none_or(|n| n.trim().is_empty())
     }
+}
+
+/// Unique key identifying a season within a TV title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SeasonKey {
+    pub title_id: TitleId,
+    pub season: u32,
+}
+
+/// User-owned personal rating (1..=5), private note, and prompt dismissal for a TV season.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeasonFeedback {
+    pub title_id: TitleId,
+    pub season: u32,
+    #[serde(default)]
+    pub rating: Option<u8>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub prompt_dismissed: bool,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl SeasonFeedback {
+    /// Returns the [`SeasonKey`] identifying the season this feedback belongs to.
+    pub const fn season_key(&self) -> SeasonKey {
+        SeasonKey {
+            title_id: self.title_id,
+            season: self.season,
+        }
+    }
+
+    /// Returns `true` when rating, note, and dismissal are all unset.
+    pub fn is_empty(&self) -> bool {
+        self.rating.is_none()
+            && self.note.as_deref().is_none_or(|n| n.trim().is_empty())
+            && !self.prompt_dismissed
+    }
+}
+
+/// User-owned ordered list of titles (e.g., "Weekend Sci-Fi" or "Comfort Watch").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomList {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub items: Vec<TitleId>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
 /// User-owned tracking record for a title in their library.
@@ -541,6 +598,8 @@ mod tests {
                     profile_path: Some("/adam.jpg".to_string()),
                 }],
                 watch_providers: providers,
+                genres: vec!["Drama".to_string(), "Sci-Fi & Fantasy".to_string()],
+                runtime_minutes: Some(50),
             },
         };
         assert!(!rich.details.is_empty());
@@ -742,5 +801,35 @@ mod tests {
     #[test]
     fn title_id_distinguishes_tv_and_movie_with_same_tmdb_id() {
         assert_ne!(TitleId::tv(42), TitleId::movie(42));
+    }
+
+    #[test]
+    fn season_feedback_and_custom_list_round_trip_json() {
+        let now = utc_ts(1_765_800_000);
+        let sf = SeasonFeedback {
+            title_id: TitleId::tv(95396),
+            season: 1,
+            rating: Some(5),
+            note: Some("Tight finale".to_string()),
+            prompt_dismissed: true,
+            updated_at: now,
+        };
+        let sf_json = serde_json::to_string(&sf).expect("serialize season feedback");
+        let sf_back: SeasonFeedback =
+            serde_json::from_str(&sf_json).expect("deserialize season feedback");
+        assert_eq!(sf_back, sf);
+        assert!(!sf_back.is_empty());
+
+        let list = CustomList {
+            id: "sci-fi-1".to_string(),
+            name: "Cozy Sci-Fi".to_string(),
+            description: Some("Late evening picks".to_string()),
+            items: vec![TitleId::tv(95396), TitleId::movie(5072)],
+            created_at: now,
+            updated_at: now,
+        };
+        let list_json = serde_json::to_string(&list).expect("serialize list");
+        let list_back: CustomList = serde_json::from_str(&list_json).expect("deserialize list");
+        assert_eq!(list_back, list);
     }
 }

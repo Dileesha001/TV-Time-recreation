@@ -54,6 +54,7 @@ features = [
     "RequestInit",
     "RequestMode",
     "Response",
+    "Storage",
     "Url",
     "Window",
 ]

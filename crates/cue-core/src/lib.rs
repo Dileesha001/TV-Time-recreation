@@ -1,25 +1,41 @@
 //! Core domain types, storage abstraction, Up Next logic, watch operations, progress calculation,
 //! date/time helpers, and export/import for Cue.
 
+pub mod calendar;
 pub mod export;
+pub mod lists;
 pub mod model;
 pub mod progress;
+pub mod refresh;
+pub mod stats;
 pub mod store;
 pub mod time;
 pub mod up_next;
 pub mod watch;
 
+pub use calendar::{
+    CalendarDay, CalendarEntry, build_calendar_week, collect_upcoming_entries, generate_ics,
+    week_start_monday,
+};
 pub use export::{
     CUE_EXPORT_FORMAT, CUE_EXPORT_VERSION, CsvWatchRow, CueExport, ExportError, ImportMode,
     ImportReport, export_from_store, export_store_to_csv, export_store_to_json, export_to_csv,
     export_to_json, import_csv_into_store, import_into_store, import_json_into_store, parse_csv,
     parse_export_json, preview_import,
 };
+pub use lists::{
+    CUE_LIST_FORMAT, CUE_LIST_VERSION, CustomListShare, add_title_to_list, create_custom_list,
+    export_custom_list_json, move_list_item, parse_custom_list_json, remove_title_from_list,
+    rename_custom_list,
+};
 pub use model::*;
 pub use progress::{
     Progress, SeasonProgress, calculate_all_seasons_progress, calculate_season_progress,
     calculate_show_progress, calculate_title_progress, get_title_progress,
+    should_show_season_rating_prompt,
 };
+pub use refresh::{RefreshConfig, plan_watching_refresh};
+pub use stats::{GenreStat, WatchStats, YearlyRecap, compute_watch_stats, format_watch_duration};
 pub use store::{MemoryStore, Store, StoreError, StoreResult};
 pub use time::{
     days_until_air_date, has_aired, is_airing_today, local_date, local_date_from_utc_minutes,

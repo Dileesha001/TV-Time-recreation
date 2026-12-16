@@ -7,8 +7,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Episode, EpisodeFeedback, EpisodeKey, Settings, Title, TitleId, TitleKind, TrackedTitle,
-    WatchedEpisode,
+    CustomList, Episode, EpisodeFeedback, EpisodeKey, SeasonFeedback, SeasonKey, Settings, Title,
+    TitleId, TitleKind, TrackedTitle, WatchedEpisode,
 };
 use crate::store::{Store, StoreError, StoreResult};
 
@@ -88,6 +88,10 @@ pub struct CueExport {
     #[serde(default)]
     pub episode_feedback: Vec<EpisodeFeedback>,
     #[serde(default)]
+    pub season_feedback: Vec<SeasonFeedback>,
+    #[serde(default)]
+    pub custom_lists: Vec<CustomList>,
+    #[serde(default)]
     pub settings: Settings,
 }
 
@@ -115,6 +119,14 @@ pub struct ImportReport {
     pub feedback_added: usize,
     #[serde(default)]
     pub feedback_skipped: usize,
+    #[serde(default)]
+    pub season_feedback_added: usize,
+    #[serde(default)]
+    pub season_feedback_skipped: usize,
+    #[serde(default)]
+    pub lists_added: usize,
+    #[serde(default)]
+    pub lists_skipped: usize,
     pub settings_updated: bool,
 }
 
@@ -138,12 +150,15 @@ pub async fn export_from_store<S: Store>(
     let tracked_titles = store.list_tracked_titles().await?;
     let watched_episodes = store.list_watched_episodes(None).await?;
     let episode_feedback = store.list_episode_feedback(None).await?;
+    let season_feedback = store.list_season_feedback(None).await?;
+    let custom_lists = store.list_custom_lists().await?;
     let settings = store.get_settings().await?;
 
     let mut title_ids: BTreeSet<TitleId> = titles.iter().map(Title::id).collect();
     title_ids.extend(tracked_titles.iter().map(|t| t.title_id));
     title_ids.extend(watched_episodes.iter().map(|w| w.title_id));
     title_ids.extend(episode_feedback.iter().map(|f| f.title_id));
+    title_ids.extend(season_feedback.iter().map(|f| f.title_id));
 
     let mut episodes = Vec::new();
     for title_id in title_ids {
@@ -159,6 +174,8 @@ pub async fn export_from_store<S: Store>(
         tracked_titles,
         watched_episodes,
         episode_feedback,
+        season_feedback,
+        custom_lists,
         settings,
     })
 }
@@ -264,6 +281,30 @@ async fn apply_import<S: Store>(
             }
         }
 
+        let mut seen_season_fb = BTreeSet::new();
+        for sf in &export.season_feedback {
+            if seen_season_fb.insert(sf.season_key()) {
+                if !dry_run {
+                    store.put_season_feedback(sf.clone()).await?;
+                }
+                report.season_feedback_added += 1;
+            } else {
+                report.season_feedback_skipped += 1;
+            }
+        }
+
+        let mut seen_lists = BTreeSet::new();
+        for list in &export.custom_lists {
+            if seen_lists.insert(list.id.clone()) {
+                if !dry_run {
+                    store.put_custom_list(list.clone()).await?;
+                }
+                report.lists_added += 1;
+            } else {
+                report.lists_skipped += 1;
+            }
+        }
+
         if !dry_run {
             store.put_settings(export.settings.clone()).await?;
         }
@@ -357,6 +398,40 @@ async fn apply_import<S: Store>(
             report.feedback_added += 1;
         } else {
             report.feedback_skipped += 1;
+        }
+    }
+
+    let mut existing_season_fb: BTreeSet<SeasonKey> = store
+        .list_season_feedback(None)
+        .await?
+        .into_iter()
+        .map(|f| f.season_key())
+        .collect();
+    for sf in &export.season_feedback {
+        if existing_season_fb.insert(sf.season_key()) {
+            if !dry_run {
+                store.put_season_feedback(sf.clone()).await?;
+            }
+            report.season_feedback_added += 1;
+        } else {
+            report.season_feedback_skipped += 1;
+        }
+    }
+
+    let mut existing_lists: BTreeSet<String> = store
+        .list_custom_lists()
+        .await?
+        .into_iter()
+        .map(|l| l.id)
+        .collect();
+    for list in &export.custom_lists {
+        if existing_lists.insert(list.id.clone()) {
+            if !dry_run {
+                store.put_custom_list(list.clone()).await?;
+            }
+            report.lists_added += 1;
+        } else {
+            report.lists_skipped += 1;
         }
     }
 
@@ -709,8 +784,9 @@ mod tests {
     use futures_executor::block_on;
 
     use crate::model::{
-        Episode, EpisodeFeedback, EpisodeMood, RuntimeUnits, Settings, ThemePreference, Title,
-        TitleDetails, TitleId, TitleKind, TitleStatus, TrackedTitle, TrackingState, WatchedEpisode,
+        CustomList, Episode, EpisodeFeedback, EpisodeMood, RuntimeUnits, SeasonFeedback, Settings,
+        ThemePreference, Title, TitleDetails, TitleId, TitleKind, TitleStatus, TrackedTitle,
+        TrackingState, WatchedEpisode,
     };
     use crate::store::{MemoryStore, Store};
 
@@ -831,6 +907,28 @@ mod tests {
             .await
             .unwrap();
         store
+            .put_season_feedback(SeasonFeedback {
+                title_id: show.id(),
+                season: 1,
+                rating: Some(5),
+                note: Some("Great season".to_string()),
+                prompt_dismissed: true,
+                updated_at: ts(1_700_000_650),
+            })
+            .await
+            .unwrap();
+        store
+            .put_custom_list(CustomList {
+                id: "sci-fi-1".to_string(),
+                name: "Sci-Fi Picks".to_string(),
+                description: Some("My favorites".to_string()),
+                items: vec![show.id(), movie.id()],
+                created_at: ts(1_700_000_700),
+                updated_at: ts(1_700_000_750),
+            })
+            .await
+            .unwrap();
+        store
             .put_settings(Settings {
                 theme: ThemePreference::Dark,
                 region: "GB".to_string(),
@@ -874,6 +972,10 @@ mod tests {
                     watched_skipped: 0,
                     feedback_added: 1,
                     feedback_skipped: 0,
+                    season_feedback_added: 1,
+                    season_feedback_skipped: 0,
+                    lists_added: 1,
+                    lists_skipped: 0,
                     settings_updated: true,
                 }
             );
@@ -949,6 +1051,10 @@ mod tests {
                     watched_skipped: 1,
                     feedback_added: 1,
                     feedback_skipped: 0,
+                    season_feedback_added: 1,
+                    season_feedback_skipped: 0,
+                    lists_added: 1,
+                    lists_skipped: 0,
                     settings_updated: false,
                 }
             );

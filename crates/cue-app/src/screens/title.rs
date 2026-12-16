@@ -6,8 +6,8 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use cue_core::{
-    Episode, RegionWatchProviders, TitleId, TitleKind, TitleStatus, TrackingState, WatchProvider,
-    calculate_title_progress,
+    Episode, RegionWatchProviders, SeasonKey, TitleId, TitleKind, TitleStatus, TrackingState,
+    WatchProvider, calculate_title_progress, should_show_season_rating_prompt,
 };
 
 use crate::api::{ApiClientError, tmdb_image_url};
@@ -187,6 +187,11 @@ pub fn TitleDetailBody(
     let mut refreshing = use_signal(|| false);
     let mut selected_season = use_signal(|| None::<u32>);
     let mut fetched_for = use_signal(|| None::<TitleId>);
+    let mut active_feedback_id = use_signal(|| None::<TitleId>);
+    let mut draft_title_rating = use_signal(|| None::<u8>);
+    let mut draft_title_note = use_signal(String::new);
+    let mut draft_season_key = use_signal(|| None::<SeasonKey>);
+    let mut draft_season_rating = use_signal(|| None::<u8>);
 
     use_effect(move || {
         if *fetched_for.peek() == Some(title_id) {
@@ -286,6 +291,17 @@ pub fn TitleDetailBody(
         .map(|w| (w.season, w.number))
         .collect();
     let feedback_map = state.episode_feedback.read().clone();
+    let season_feedback_map = state.season_feedback.read().clone();
+    let custom_lists = state.custom_lists.read().clone();
+    let quiet_mode = state.settings.read().quiet_mode;
+
+    let saved_title_rating = tracked_opt.as_ref().and_then(|t| t.rating);
+    let saved_title_note = tracked_opt.as_ref().and_then(|t| t.note.clone());
+    if *active_feedback_id.peek() != Some(title_id) {
+        active_feedback_id.set(Some(title_id));
+        draft_title_rating.set(saved_title_rating);
+        draft_title_note.set(saved_title_note.clone().unwrap_or_default());
+    }
 
     let movie_watched = !watched_for_title.is_empty();
     let movie_release_label = title
@@ -506,7 +522,7 @@ pub fn TitleDetailBody(
                             }
                         } else {
                             p { class: "cue-page-sub",
-                                "No streaming or purchase listings found for your region ({preferred_region})."
+                                "No streaming or purchase listings found for your region ({preferred_region}). Watch options sourced from JustWatch via TMDB."
                             }
                         }
                     }
@@ -595,6 +611,121 @@ pub fn TitleDetailBody(
                                             if let Some(role) = achar {
                                                 div { class: "cue-guest-char", "{role}" }
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(ref tr) = tracked_opt {
+            {
+                let cur_title_rating = *draft_title_rating.read();
+                let cur_title_note = draft_title_note.read().clone();
+                let saved_note_for_clear = saved_title_note.clone();
+                let available_lists: Vec<_> = custom_lists
+                    .iter()
+                    .filter(|l| !l.items.contains(&title_id))
+                    .cloned()
+                    .collect();
+                let member_lists: Vec<_> = custom_lists
+                    .iter()
+                    .filter(|l| l.items.contains(&title_id))
+                    .cloned()
+                    .collect();
+                rsx! {
+                    section { style: "margin-bottom: 22px;",
+                        h2 { class: "cue-section-heading", style: "margin-top: 0;", "Your rating & private note" }
+                        div { class: "cue-card-box",
+                            div { class: "cue-stars", role: "radiogroup", aria_label: "Rate this title out of 5 stars",
+                                for star in 1_u8..=5_u8 {
+                                    {
+                                        let active = cur_title_rating.is_some_and(|r| star <= r);
+                                        let checked = cur_title_rating == Some(star);
+                                        let cls = if active { "cue-star-btn is-active" } else { "cue-star-btn" };
+                                        rsx! {
+                                            button {
+                                                key: "title-star-{star}",
+                                                r#type: "button",
+                                                role: "radio",
+                                                aria_checked: if checked { "true" } else { "false" },
+                                                aria_label: if star == 1 { "1 star".to_string() } else { format!("{star} stars") },
+                                                class: "{cls}",
+                                                onclick: move |_| draft_title_rating.set(Some(star)),
+                                                if active { "★" } else { "☆" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            textarea {
+                                class: "cue-note-input",
+                                aria_label: "Private title note",
+                                placeholder: "Add a private note about this show or movie…",
+                                value: "{cur_title_note}",
+                                oninput: move |evt| draft_title_note.set(evt.value()),
+                            }
+                            div { style: "display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px;",
+                                button {
+                                    r#type: "button",
+                                    class: "cue-btn cue-btn-accent cue-btn-sm",
+                                    onclick: move |_| {
+                                        let r = *draft_title_rating.peek();
+                                        let n = draft_title_note.peek().clone();
+                                        state.save_title_feedback(title_id, r, Some(n));
+                                    },
+                                    "Save"
+                                }
+                                if saved_title_rating.is_some() || saved_note_for_clear.is_some() {
+                                    button {
+                                        r#type: "button",
+                                        class: "cue-btn cue-btn-ghost cue-btn-sm",
+                                        onclick: move |_| {
+                                            draft_title_rating.set(None);
+                                            draft_title_note.set(String::new());
+                                            state.save_title_feedback(title_id, None, None);
+                                        },
+                                        "Clear"
+                                    }
+                                }
+                                if !tr.state.eq(&TrackingState::Dropped) && !custom_lists.is_empty() {
+                                    span { class: "cue-page-sub",
+                                        if member_lists.is_empty() { "Not in any custom list." } else { "In lists:" }
+                                    }
+                                }
+                                for ml in member_lists {
+                                    {
+                                        let lid = ml.id.clone();
+                                        let lname = ml.name.clone();
+                                        rsx! {
+                                            button {
+                                                key: "inlist-{lid}",
+                                                r#type: "button",
+                                                class: "cue-btn cue-btn-sm",
+                                                aria_label: format!("Remove from {lname}"),
+                                                onclick: move |_| state.remove_from_list(&lid, title_id),
+                                                "✓ {lname} ×"
+                                            }
+                                        }
+                                    }
+                                }
+                                if !available_lists.is_empty() {
+                                    select {
+                                        class: "cue-select",
+                                        aria_label: "Add to custom list",
+                                        style: "width: auto; min-height: 36px; padding: 4px 10px; font-size: var(--fs-12);",
+                                        onchange: move |evt| {
+                                            let lid = evt.value();
+                                            if !lid.is_empty() {
+                                                state.add_to_list(&lid, title_id);
+                                            }
+                                        },
+                                        option { value: "", selected: true, "+ Add to list…" }
+                                        for al in available_lists {
+                                            option { key: "addlist-{al.id}", value: "{al.id}", "{al.name}" }
                                         }
                                     }
                                 }
@@ -698,6 +829,77 @@ pub fn TitleDetailBody(
             if let Some(s) = active_season
                 && let Some(season_eps) = seasons_map.get(&s)
             {
+                {
+                    let sk = SeasonKey { title_id, season: s };
+                    let sf_opt = season_feedback_map.get(&sk).cloned();
+                    let show_season_prompt = should_show_season_rating_prompt(
+                        &episodes,
+                        &watched_for_title,
+                        sf_opt.as_ref(),
+                        s,
+                        today,
+                        quiet_mode,
+                    );
+                    if *draft_season_key.peek() != Some(sk) {
+                        draft_season_key.set(Some(sk));
+                        draft_season_rating.set(sf_opt.as_ref().and_then(|f| f.rating));
+                    }
+                    let sel_sr = *draft_season_rating.read();
+                    let sf_note_existing = sf_opt.as_ref().and_then(|f| f.note.clone());
+                    let saved_sr = sf_opt.as_ref().and_then(|f| f.rating);
+                    if show_season_prompt {
+                        rsx! {
+                            div { class: "cue-card-box cue-season-rate-row", style: "margin-bottom: 12px;",
+                                div { class: "cue-notice-row", style: "flex-wrap: wrap;",
+                                    span { style: "font-weight: 600;", "Rate this season (Season {s})" }
+                                    div { style: "display: flex; gap: 4px; align-items: center; flex-wrap: wrap;",
+                                        for star in 1_u8..=5_u8 {
+                                            {
+                                                let active = sel_sr.is_some_and(|r| star <= r);
+                                                let cls = if active { "cue-star-btn is-active" } else { "cue-star-btn" };
+                                                rsx! {
+                                                    button {
+                                                        key: "s-{s}-star-{star}",
+                                                        r#type: "button",
+                                                        aria_label: if star == 1 { "1 star".to_string() } else { format!("{star} stars") },
+                                                        class: "{cls}",
+                                                        style: "min-width: 36px; min-height: 36px; font-size: 18px;",
+                                                        onclick: {
+                                                            let note_c = sf_note_existing.clone();
+                                                            move |_| {
+                                                                draft_season_rating.set(Some(star));
+                                                                state.save_season_feedback(title_id, s, Some(star), note_c.clone(), false);
+                                                            }
+                                                        },
+                                                        if active { "★" } else { "☆" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        button {
+                                            r#type: "button",
+                                            class: "cue-btn cue-btn-ghost cue-btn-sm",
+                                            aria_label: "Dismiss season rating prompt",
+                                            onclick: {
+                                                let note_c = sf_note_existing.clone();
+                                                move |_| state.save_season_feedback(title_id, s, saved_sr, note_c.clone(), true)
+                                            },
+                                            "Dismiss"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if let Some(sr) = saved_sr {
+                        rsx! {
+                            p { class: "cue-page-sub cue-num", style: "margin-bottom: 8px;",
+                                "Season {s} rating: ★ {sr}/5"
+                            }
+                        }
+                    } else {
+                        rsx! {}
+                    }
+                }
                 div { class: "cue-list",
                     for ep in season_eps {
                         {

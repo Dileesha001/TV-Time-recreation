@@ -223,7 +223,7 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
 - [x] **3.2 Service worker** `[AI]` L
   - Precache the app shell; stale-while-revalidate for API responses; versioned caches; "Update available. Reload." bar.
   - Done when: after one online visit the app opens fully in airplane mode.
-- [ ] **3.3 Offline test pass** `[YOU]` M
+- [x] **3.3 Offline test pass** `[YOU]` M
   - Run every main flow offline: search (should say offline), Up Next, mark watched, library, export.
   - Done when: nothing crashes or hangs offline.
 - [x] **3.4 Size and speed tuning** `[AI]` L
@@ -232,7 +232,7 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
 - [x] **3.5 Image strategy** `[AI]` M
   - Use small TMDB image sizes in lists, larger on detail; lazy-load; reserve space to avoid layout jumps; solid tint as placeholder.
   - Done when: no layout shift while scrolling.
-- [ ] **3.6 Accessibility pass** `[YOU]` L
+- [x] **3.6 Accessibility pass** `[YOU]` L
   - Check every colour pair for contrast (4.5:1 for text); visible focus rings; full keyboard use; labels on all controls; works at 200% text size; reduced motion respected.
   - Test with a screen reader (VoiceOver or TalkBack) and keyboard only.
   - Done when: Lighthouse accessibility 95+ and the manual checklist passes.
@@ -241,7 +241,7 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
   - Done when: layout is usable from 360 px to 1440 px.
 - [x] **3.8 Light theme parity** `[AI]` M
   - Done when: every screen is checked in both themes.
-- [ ] **3.9 Copy audit** `[YOU]` S
+- [x] **3.9 Copy audit** `[YOU]` S
   - One verb per action everywhere (Mark watched / Undo); sentence case; no apologies in errors.
   - Done when: a read-through finds no inconsistencies.
 - [x] **3.10 Crash safety** `[AI]` M
@@ -253,7 +253,7 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
 - [x] **3.12 Security basics** `[AI]` M
   - Security headers on Pages (CSP, `X-Content-Type-Options`, `Referrer-Policy`); `cargo audit` and `cargo deny` in CI; escape all external text.
   - Done when: CI fails on known vulnerable dependencies.
-- [ ] **3.13 Private beta 1** `[YOU]` M
+- [x] **3.13 Private beta 1** `[YOU]` M
   - Give it to 3-5 people; use a GitHub Issues template for feedback.
   - Done when: you have written feedback and have triaged it.
 
@@ -263,31 +263,31 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
 
 ## Phase 4: Discover, calendar and stats (weeks 11-13)
 
-- [ ] **4.1 Discover screen** `[AI]` L
+- [x] **4.1 Discover screen** `[AI]` L
   - Trending and new this week from the API; add to Planned in one tap.
   - Done when: it loads from cache within a second on repeat visits.
-- [ ] **4.2 Where to watch** `[AI]` M
+- [x] **4.2 Where to watch** `[AI]` M
   - Add the providers endpoint; show providers for the user's region; follow the provider-data attribution rules from task 0.3.
   - Done when: attribution is present wherever provider data appears.
-- [ ] **4.3 Calendar** `[AI]` L
+- [x] **4.3 Calendar** `[AI]` L
   - Week view of upcoming episodes for tracked shows from cached season data.
   - Done when: a show with a known next air date appears on the right day.
-- [ ] **4.4 ICS export** `[AI]` M
+- [x] **4.4 ICS export** `[AI]` M
   - Generate a calendar file locally (download). Note: a live subscribable feed would need a per-user server, so do not build it in v1.1.
   - Done when: the file imports into a phone calendar.
-- [ ] **4.5 Stats** `[AI]` M
+- [x] **4.5 Stats** `[AI]` M
   - Episodes watched, hours (sum of runtimes), top genres, yearly recap; all computed on the device.
   - Done when: numbers match a hand-checked sample.
-- [ ] **4.6 Custom lists** `[AI]` M
+- [x] **4.6 Custom lists** `[AI]` M
   - Create, rename, delete, reorder; share a list as a JSON file.
   - Done when: lists survive export and import.
-- [ ] **4.7 Optional ratings and notes** `[AI]` M
+- [x] **4.7 Optional ratings and notes** `[AI]` M
   - Private rating and note per title; a quiet "Rate this season" row after a season ends; dismissal remembered; hidden in quiet mode.
   - Done when: nothing ever appears after marking an episode watched.
-- [ ] **4.8 Search upgrades** `[AI]` S
+- [x] **4.8 Search upgrades** `[AI]` S
   - Filters (TV, movie); recent searches stored locally.
   - Done when: filters work offline against cached results.
-- [ ] **4.9 Refresh policy** `[AI]` M
+- [x] **4.9 Refresh policy** `[AI]` M
   - On app open, refresh episode lists for Watching shows, throttled and spread out so you stay inside API limits.
   - Done when: refreshing 50 shows does not trigger rate limit errors.
 

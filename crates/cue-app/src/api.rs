@@ -5,7 +5,7 @@ use std::fmt;
 use cue_core::TitleKind;
 use cue_tmdb::{
     TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails, TmdbTrendingResponse,
-    TmdbTvDetails,
+    TmdbTvDetails, TmdbWatchProvidersResponse,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -205,6 +205,14 @@ impl ApiClient {
         format!("{}/api/trending", self.base_url)
     }
 
+    pub fn providers_url(&self, kind: TitleKind, id: u64) -> String {
+        let kind_str = match kind {
+            TitleKind::Tv => "tv",
+            TitleKind::Movie => "movie",
+        };
+        format!("{}/api/providers/{kind_str}/{id}", self.base_url)
+    }
+
     pub async fn search(&self, query: &str) -> Result<TmdbSearchMultiResponse, ApiClientError> {
         let url = self.search_url(query);
         self.get_json_with_retry(&url).await
@@ -229,9 +237,17 @@ impl ApiClient {
         self.get_json_with_retry(&url).await
     }
 
-    #[allow(dead_code)]
     pub async fn get_trending(&self) -> Result<TmdbTrendingResponse, ApiClientError> {
         let url = self.trending_url();
+        self.get_json_with_retry(&url).await
+    }
+
+    pub async fn get_watch_providers(
+        &self,
+        kind: TitleKind,
+        id: u64,
+    ) -> Result<TmdbWatchProvidersResponse, ApiClientError> {
+        let url = self.providers_url(kind, id);
         self.get_json_with_retry(&url).await
     }
 
@@ -406,6 +422,10 @@ mod tests {
             "https://api.example/api/season/95396/1"
         );
         assert_eq!(client.trending_url(), "https://api.example/api/trending");
+        assert_eq!(
+            client.providers_url(TitleKind::Tv, 95396),
+            "https://api.example/api/providers/tv/95396"
+        );
 
         assert_eq!(
             tmdb_image_url("w185", Some("/poster.jpg")),
