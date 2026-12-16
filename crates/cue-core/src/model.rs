@@ -435,6 +435,10 @@ pub struct Settings {
     pub quiet_mode: bool,
     #[serde(default)]
     pub units: RuntimeUnits,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_exported_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_reminder_dismissed_at: Option<DateTime<Utc>>,
 }
 
 impl Default for Settings {
@@ -444,6 +448,8 @@ impl Default for Settings {
             region: default_region(),
             quiet_mode: false,
             units: RuntimeUnits::default(),
+            last_exported_at: None,
+            export_reminder_dismissed_at: None,
         }
     }
 }
@@ -716,10 +722,21 @@ mod tests {
             region: "GB".to_string(),
             quiet_mode: true,
             units: RuntimeUnits::HoursAndMinutes,
+            last_exported_at: Some(utc_ts(1_750_000_000)),
+            export_reminder_dismissed_at: None,
         };
         let json = serde_json::to_string(&custom).expect("serialize custom settings");
         let back: Settings = serde_json::from_str(&json).expect("deserialize custom settings");
         assert_eq!(back, custom);
+
+        let legacy_json = r#"{"theme":"light","region":"LK","quiet_mode":true,"units":"minutes"}"#;
+        let legacy: Settings = serde_json::from_str(legacy_json)
+            .expect("deserialize legacy settings without export dates");
+        assert_eq!(legacy.theme, ThemePreference::Light);
+        assert_eq!(legacy.region, "LK");
+        assert!(legacy.quiet_mode);
+        assert_eq!(legacy.last_exported_at, None);
+        assert_eq!(legacy.export_reminder_dismissed_at, None);
     }
 
     #[test]

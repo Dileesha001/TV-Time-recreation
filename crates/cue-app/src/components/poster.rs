@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use cue_core::TitleId;
 
 use crate::api::tmdb_image_url;
+use crate::sanitize::safe_hex_color;
 use crate::tint::fallback_tint_for_id;
 
 #[derive(Props, Clone, PartialEq)]
@@ -23,12 +24,14 @@ pub struct PosterProps {
 pub fn Poster(props: PosterProps) -> Element {
     let bg = props
         .tint
-        .clone()
+        .as_deref()
+        .and_then(safe_hex_color)
+        .map(ToOwned::to_owned)
         .unwrap_or_else(|| fallback_tint_for_id(props.title_id));
-    let class = if props.large {
-        "cue-poster cue-poster-lg"
+    let (width_attr, height_attr, class) = if props.large {
+        ("84", "126", "cue-poster cue-poster-lg")
     } else {
-        "cue-poster"
+        ("44", "66", "cue-poster")
     };
     let initial = props
         .name
@@ -47,7 +50,10 @@ pub fn Poster(props: PosterProps) -> Element {
                 img {
                     src: "{src}",
                     alt: "{props.name} poster",
+                    width: "{width_attr}",
+                    height: "{height_attr}",
                     loading: "lazy",
+                    decoding: "async",
                 }
             } else {
                 span { class: "cue-poster-placeholder", aria_hidden: "true", "{initial}" }

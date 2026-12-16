@@ -10,6 +10,7 @@ use cue_core::{
 use crate::app::Route;
 use crate::clock::{local_today, now_utc};
 use crate::components::status_banner::{ErrorBanner, OfflineBanner};
+use crate::pwa::{InstallStatus, trigger_install_prompt};
 use crate::state::AppState;
 use crate::transfer::{csv_backup_filename, json_backup_filename, trigger_download};
 
@@ -64,7 +65,10 @@ pub fn YouScreen() -> Element {
                 Ok(json) => {
                     let filename = json_backup_filename(local_today());
                     match trigger_download(&filename, "application/json", &json) {
-                        Ok(()) => transfer_status.set(Some(format!("Saved {filename}."))),
+                        Ok(()) => {
+                            state.record_export_now();
+                            transfer_status.set(Some(format!("Saved {filename}.")));
+                        }
                         Err(err) => transfer_error.set(Some(err)),
                     }
                 }
@@ -82,7 +86,10 @@ pub fn YouScreen() -> Element {
                 Ok(csv) => {
                     let filename = csv_backup_filename(local_today());
                     match trigger_download(&filename, "text/csv;charset=utf-8", &csv) {
-                        Ok(()) => transfer_status.set(Some(format!("Saved {filename}."))),
+                        Ok(()) => {
+                            state.record_export_now();
+                            transfer_status.set(Some(format!("Saved {filename}.")));
+                        }
                         Err(err) => transfer_error.set(Some(err)),
                     }
                 }
@@ -185,6 +192,16 @@ pub fn YouScreen() -> Element {
     let current_theme = settings.theme;
     let current_region = settings.region.clone();
     let quiet_mode = settings.quiet_mode;
+    let last_exported_label = settings
+        .last_exported_at
+        .map(|ts| format!("Last backup: {}.", ts.format("%Y-%m-%d")));
+    let pwa_status = *state.pwa.read();
+    let storage_health = *state.storage_health.read();
+    let storage_persisted_label = match storage_health.persisted {
+        Some(true) => "Persistent device storage: enabled.",
+        Some(false) => "Browser storage is temporary; export backups periodically.",
+        None => "Stored locally in browser IndexedDB.",
+    };
 
     rsx! {
         header { class: "cue-top-bar",
@@ -271,12 +288,18 @@ pub fn YouScreen() -> Element {
         section { style: "margin-bottom: 24px;",
             h2 { class: "cue-section-heading", "Backup & restore" }
             if tracked_count == 0 && watched_count == 0 {
-                p { class: "cue-page-sub", style: "margin-bottom: 12px;",
+                p { class: "cue-page-sub", style: "margin-bottom: 8px;",
                     "Nothing saved on this device yet. Export anytime once you add shows, or import a Cue JSON backup."
                 }
             } else {
-                p { class: "cue-page-sub cue-num", style: "margin-bottom: 12px;",
+                p { class: "cue-page-sub cue-num", style: "margin-bottom: 8px;",
                     "{tracked_count} tracked titles · {watched_count} watched entries stored locally."
+                }
+            }
+            p { class: "cue-page-sub", style: "margin-bottom: 12px;",
+                "{storage_persisted_label}"
+                if let Some(ref exported_line) = last_exported_label {
+                    " {exported_line}"
                 }
             }
 
@@ -285,13 +308,13 @@ pub fn YouScreen() -> Element {
                     r#type: "button",
                     class: "cue-btn",
                     onclick: export_json,
-                    "Download JSON"
+                    "Export JSON"
                 }
                 button {
                     r#type: "button",
                     class: "cue-btn",
                     onclick: export_csv,
-                    "Download CSV"
+                    "Export CSV"
                 }
                 label { class: "cue-btn cue-file-label",
                     "Import JSON"
@@ -354,6 +377,29 @@ pub fn YouScreen() -> Element {
                             class: "cue-btn cue-btn-ghost",
                             onclick: move |_| pending_import.set(None),
                             "Cancel"
+                        }
+                    }
+                }
+            }
+        }
+
+        if !quiet_mode && matches!(pwa_status.install, InstallStatus::Available | InstallStatus::IosHint) {
+            section { style: "margin-bottom: 24px;",
+                h2 { class: "cue-section-heading", "Install app" }
+                div { class: "cue-card-box",
+                    if pwa_status.install == InstallStatus::Available {
+                        p { class: "cue-page-sub", style: "margin-bottom: 10px;",
+                            "Add Cue to your home screen for quick launch and offline access."
+                        }
+                        button {
+                            r#type: "button",
+                            class: "cue-btn cue-btn-accent",
+                            onclick: move |_| trigger_install_prompt(),
+                            "Install Cue"
+                        }
+                    } else {
+                        p { class: "cue-page-sub",
+                            "To install Cue on iPhone or iPad, open Safari’s Share menu and choose “Add to Home Screen”."
                         }
                     }
                 }

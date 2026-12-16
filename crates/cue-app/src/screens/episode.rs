@@ -2,15 +2,18 @@
 //! (revealing TMDB community rating only after user submission), mood tags, notes, credits, and
 //! guest stars.
 
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use cue_core::{Episode, EpisodeKey, EpisodeMood, TitleId, has_aired};
 
-use crate::api::tmdb_image_url;
+use crate::api::{ApiClientError, tmdb_image_url};
 use crate::app::Route;
 use crate::clock::local_today;
+use crate::components::list_pane::DesktopListPane;
 use crate::components::status_banner::{COPY_LOAD_ERROR, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
+use crate::sanitize::safe_hex_color;
 use crate::screens::series_end::{SeriesOutcome, evaluate_series_outcome, is_final_aired_episode};
 use crate::state::AppState;
 use crate::tint::fallback_tint_for_id;
@@ -129,6 +132,7 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
 
     let mut refreshing = use_signal(|| false);
     let mut refresh_error = use_signal(|| None::<String>);
+    let mut refresh_was_offline = use_signal(|| false);
     let mut hydrated_key = use_signal(|| None::<EpisodeKey>);
 
     let mut active_draft_key = use_signal(|| None::<EpisodeKey>);
@@ -169,11 +173,13 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
         hydrated_key.set(Some(ep_key));
         refreshing.set(true);
         refresh_error.set(None);
+        refresh_was_offline.set(false);
         let mut st = state;
         spawn(async move {
             let res = st.refresh_season_from_api(id, season).await;
             refreshing.set(false);
             if let Err(err) = res {
+                refresh_was_offline.set(matches!(err, ApiClientError::Offline));
                 refresh_error.set(Some(err.user_message()));
             }
         });
@@ -186,7 +192,9 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
         .unwrap_or_else(|| format!("Show #{id}"));
     let header_tint = title_opt
         .as_ref()
-        .and_then(|t| t.tint.clone())
+        .and_then(|t| t.tint.as_deref())
+        .and_then(safe_hex_color)
+        .map(ToOwned::to_owned)
         .unwrap_or_else(|| fallback_tint_for_id(title_id));
 
     let episodes_for_show = state
@@ -289,34 +297,40 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
     let overview_text = ep_opt.as_ref().and_then(|e| e.overview.clone());
 
     rsx! {
-        section {
-            class: "cue-ep-hero",
-            style: "background: {header_tint};",
-            div { class: "cue-title-banner-nav",
-                Link {
-                    to: Route::TitleDetail {
-                        kind: "tv".to_string(),
-                        id,
-                    },
-                    "← {show_name}"
-                }
-                Link { to: Route::UpNext {}, "Next" }
+        div { class: "cue-split-layout",
+            div { class: "cue-split-list cue-split-list-desktop-only",
+                DesktopListPane { active_id: Some(title_id) }
             }
+            div { class: "cue-split-detail cue-split-detail-always",
+                section {
+                    class: "cue-ep-hero",
+                    style: "background: {header_tint};",
+                    div { class: "cue-title-banner-nav",
+                        Link {
+                            to: Route::TitleDetail {
+                                kind: "tv".to_string(),
+                                id,
+                            },
+                            "← {show_name}"
+                        }
+                        Link { to: Route::UpNext {}, "Next" }
+                    }
 
-            div { class: "cue-ep-still-wrap",
-                if let Some(url) = still_url {
-                    img {
-                        src: "{url}",
-                        alt: "{ep_name} episode still",
-                        class: "cue-ep-still-img",
-                        loading: "lazy",
+                    div { class: "cue-ep-still-wrap",
+                        if let Some(url) = still_url {
+                            img {
+                                src: "{url}",
+                                alt: "{ep_name} episode still",
+                                class: "cue-ep-still-img",
+                                loading: "lazy",
+                                decoding: "async",
+                            }
+                        } else {
+                            div { class: "cue-ep-still-fallback cue-num",
+                                "S{season:02}E{episode:02}"
+                            }
+                        }
                     }
-                } else {
-                    div { class: "cue-ep-still-fallback cue-num",
-                        "S{season:02}E{episode:02}"
-                    }
-                }
-            }
 
             div { class: "cue-ep-badges",
                 span { class: "cue-ep-code cue-num", "S{season:02}E{episode:02}" }
@@ -332,7 +346,9 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
 
         OfflineBanner {}
 
-        if let Some(_msg) = err_banner {
+        if let Some(_msg) = err_banner
+            && (!*refresh_was_offline.read() || ep_opt.is_none())
+        {
             ErrorBanner {
                 message: COPY_LOAD_ERROR.to_string(),
                 on_retry: move |_| hydrated_key.set(None),
@@ -359,10 +375,14 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                         "Mark watched".to_string()
                     }),
                     on_tap: move |_| {
-                        state.toggle_episode(ep_key);
-                        if finishing_series_now {
-                            nav.push(Route::SeriesEnd { id });
-                        }
+                        let mut st = state;
+                        let nav_handle = nav;
+                        spawn_forever(async move {
+                            let marked = st.toggle_episode_and_wait(ep_key).await;
+                            if marked && finishing_series_now {
+                                nav_handle.push(Route::SeriesEnd { id });
+                            }
+                        });
                     },
                 }
                 if is_watched {
@@ -370,7 +390,7 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                         r#type: "button",
                         class: "cue-btn",
                         onclick: move |_| state.log_rewatch_episode(ep_key),
-                        "Log rewatch"
+                        "Mark rewatched"
                     }
                 }
             }
@@ -405,7 +425,7 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                                 Link {
                                     to: Route::SeriesEnd { id },
                                     class: "cue-btn cue-btn-accent cue-btn-sm",
-                                    "See release date & Add to Planned →"
+                                    "See release date and add to Planned →"
                                 }
                             }
                         }
@@ -607,7 +627,14 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                                 div { key: "{g_name}", class: "cue-guest-card",
                                     div { class: "cue-guest-avatar",
                                         if let Some(url) = photo {
-                                            img { src: "{url}", alt: "{g_name}", loading: "lazy" }
+                                            img {
+                                                src: "{url}",
+                                                alt: "{g_name}",
+                                                width: "64",
+                                                height: "64",
+                                                loading: "lazy",
+                                                decoding: "async",
+                                            }
                                         } else {
                                             "{initials}"
                                         }
@@ -688,6 +715,8 @@ pub fn EpisodeDetailScreen(id: u64, season: u32, episode: u32) -> Element {
                 } else {
                     div {}
                 }
+            }
+        }
             }
         }
     }

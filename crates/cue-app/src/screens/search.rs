@@ -8,6 +8,7 @@ use cue_tmdb::{TmdbMediaSummary, map_movie_summary, map_tv_summary};
 use crate::app::Route;
 use crate::components::poster::Poster;
 use crate::components::status_banner::{COPY_OFFLINE, ErrorBanner, OfflineBanner};
+use crate::screens::title::TitleDetailBody;
 use crate::state::AppState;
 
 #[cfg(target_arch = "wasm32")]
@@ -127,107 +128,126 @@ pub fn SearchScreen() -> Element {
         });
     };
 
+    let preview_title_id = match &*phase.read() {
+        SearchPhase::Loaded(items) => items.first().map(|item| item.title.id()),
+        _ => None,
+    };
+
     rsx! {
-        header { class: "cue-top-bar",
-            h1 { class: "cue-page-title", "Search" }
-            Link { to: Route::UpNext {}, class: "cue-text-link", "Done" }
-        }
-
-        OfflineBanner {}
-
-        div { style: "margin-bottom: 16px;",
-            input {
-                r#type: "search",
-                class: "cue-input",
-                autofocus: true,
-                aria_label: "Search TV shows and movies",
-                placeholder: "Search TV shows and movies…",
-                value: "{current_query}",
-                oninput: move |evt| {
-                    let val = evt.value();
-                    query.set(val.clone());
-                    trigger_search(val);
-                },
-            }
-        }
-
-        match &*phase.read() {
-            SearchPhase::Idle => rsx! {
-                div { class: "cue-empty",
-                    p { "Type a show or movie name to add it to your list." }
+        div { class: "cue-split-layout",
+            div { class: "cue-split-list",
+                header { class: "cue-top-bar",
+                    h1 { class: "cue-page-title", "Search" }
+                    Link { to: Route::UpNext {}, class: "cue-text-link", "Done" }
                 }
-            },
-            SearchPhase::Loading => rsx! {
-                div { class: "cue-notice", role: "status", "Searching…" }
-            },
-            SearchPhase::Error(msg) => rsx! {
-                ErrorBanner {
-                    message: msg.clone(),
-                    on_retry: move |_| trigger_search(query.read().clone()),
+
+                OfflineBanner {}
+
+                div { style: "margin-bottom: 16px;",
+                    input {
+                        r#type: "search",
+                        class: "cue-input",
+                        autofocus: true,
+                        aria_label: "Search TV shows and movies",
+                        placeholder: "Search TV shows and movies…",
+                        value: "{current_query}",
+                        oninput: move |evt| {
+                            let val = evt.value();
+                            query.set(val.clone());
+                            trigger_search(val);
+                        },
+                    }
                 }
-            },
-            SearchPhase::Loaded(items) if items.is_empty() => rsx! {
-                div { class: "cue-empty",
-                    p { "No matching shows or movies found." }
-                }
-            },
-            SearchPhase::Loaded(items) => rsx! {
-                div { class: "cue-list",
-                    for item in items {
-                        {
-                            let id = item.title.id();
-                            let (kind_str, tmdb_id) = route_parts(id);
-                            let kind_label = match id.kind {
-                                TitleKind::Tv => "TV",
-                                TitleKind::Movie => "Movie",
-                            };
-                            let meta = match &item.year {
-                                Some(y) => format!("{kind_label} · {y}"),
-                                None => kind_label.to_string(),
-                            };
-                            let existing_state = tracked_map.get(&id).map(|t| t.state);
-                            let title_for_watch = item.title.clone();
-                            let title_for_plan = item.title.clone();
-                            rsx! {
-                                div { key: "{kind_str}-{tmdb_id}", class: "cue-row",
-                                    Link {
-                                        to: Route::TitleDetail { kind: kind_str, id: tmdb_id },
-                                        class: "cue-row-main",
-                                        Poster {
-                                            title_id: id,
-                                            name: item.title.name.clone(),
-                                            poster_path: item.title.poster_path.clone(),
-                                            tint: item.title.tint.clone(),
-                                        }
-                                        div { class: "cue-row-info",
-                                            div { class: "cue-row-title", "{item.title.name}" }
-                                            div { class: "cue-row-meta cue-num", "{meta}" }
-                                        }
-                                    }
-                                    if let Some(st) = existing_state {
-                                        span { class: "cue-btn cue-btn-sm", "{tracking_label(st)}" }
-                                    } else {
-                                        div { style: "display: flex; gap: 6px; flex-shrink: 0;",
-                                            button {
-                                                r#type: "button",
-                                                class: "cue-btn cue-btn-accent cue-btn-sm",
-                                                onclick: move |_| state.track_title(title_for_watch.clone(), TrackingState::Watching),
-                                                "Watching"
+
+                match &*phase.read() {
+                    SearchPhase::Idle => rsx! {
+                        div { class: "cue-empty",
+                            p { "Type a show or movie name to add it to your list." }
+                        }
+                    },
+                    SearchPhase::Loading => rsx! {
+                        div { class: "cue-notice", role: "status", "Searching…" }
+                    },
+                    SearchPhase::Error(msg) => rsx! {
+                        ErrorBanner {
+                            message: msg.clone(),
+                            on_retry: move |_| trigger_search(query.read().clone()),
+                        }
+                    },
+                    SearchPhase::Loaded(items) if items.is_empty() => rsx! {
+                        div { class: "cue-empty",
+                            p { "No matching shows or movies found." }
+                        }
+                    },
+                    SearchPhase::Loaded(items) => rsx! {
+                        div { class: "cue-list",
+                            for item in items {
+                                {
+                                    let id = item.title.id();
+                                    let (kind_str, tmdb_id) = route_parts(id);
+                                    let kind_label = match id.kind {
+                                        TitleKind::Tv => "TV",
+                                        TitleKind::Movie => "Movie",
+                                    };
+                                    let meta = match &item.year {
+                                        Some(y) => format!("{kind_label} · {y}"),
+                                        None => kind_label.to_string(),
+                                    };
+                                    let existing_state = tracked_map.get(&id).map(|t| t.state);
+                                    let title_for_watch = item.title.clone();
+                                    let title_for_plan = item.title.clone();
+                                    rsx! {
+                                        div { key: "{kind_str}-{tmdb_id}", class: "cue-row",
+                                            Link {
+                                                to: Route::TitleDetail { kind: kind_str, id: tmdb_id },
+                                                class: "cue-row-main",
+                                                Poster {
+                                                    title_id: id,
+                                                    name: item.title.name.clone(),
+                                                    poster_path: item.title.poster_path.clone(),
+                                                    tint: item.title.tint.clone(),
+                                                }
+                                                div { class: "cue-row-info",
+                                                    div { class: "cue-row-title", "{item.title.name}" }
+                                                    div { class: "cue-row-meta cue-num", "{meta}" }
+                                                }
                                             }
-                                            button {
-                                                r#type: "button",
-                                                class: "cue-btn cue-btn-sm",
-                                                onclick: move |_| state.track_title(title_for_plan.clone(), TrackingState::Planned),
-                                                "Planned"
+                                            if let Some(st) = existing_state {
+                                                span { class: "cue-btn cue-btn-sm", "{tracking_label(st)}" }
+                                            } else {
+                                                div { style: "display: flex; gap: 6px; flex-shrink: 0;",
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "cue-btn cue-btn-accent cue-btn-sm",
+                                                        onclick: move |_| state.track_title(title_for_watch.clone(), TrackingState::Watching),
+                                                        "Watching"
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "cue-btn cue-btn-sm",
+                                                        onclick: move |_| state.track_title(title_for_plan.clone(), TrackingState::Planned),
+                                                        "Planned"
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    },
+                }
+            }
+
+            div { class: "cue-split-detail",
+                if let Some(tid) = preview_title_id {
+                    TitleDetailBody { kind: tid.kind, id: tid.tmdb_id, embedded: true }
+                } else {
+                    div { class: "cue-empty",
+                        p { "Search results preview here on wide screens." }
                     }
                 }
-            },
+            }
         }
     }
 }

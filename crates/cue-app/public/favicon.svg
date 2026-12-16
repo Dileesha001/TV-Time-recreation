@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Cue icon">
+  <rect width="512" height="512" rx="112" fill="#13273D"/>
+  <path d="M 358.2 153.8 A 144 144 0 1 0 358.2 358.2" fill="none" stroke="#FFB224" stroke-width="52" stroke-linecap="round"/>
+  <path d="M 232 206 L 314 256 L 232 306 Z" fill="#FFB224" stroke="#FFB224" stroke-width="14" stroke-linejoin="round"/>
+</svg>

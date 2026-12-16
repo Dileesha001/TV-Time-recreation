@@ -49,21 +49,25 @@ pub fn build_stylesheet() -> String {
 }}
 
 :root,
+:root[data-theme="dark"],
 .cue-theme-root[data-theme="dark"] {{
     --bg: #13273D;
     --surface: #1D3A57;
     --text: #E8EEF4;
-    --text-muted: #8FA6BD;
+    --text-muted: #9CB3CA;
     --accent: #FFB224;
     --accent-ink: #13273D;
     --seen: #3CC9A8;
     --seen-ink: #13273D;
-    --hairline: rgba(143, 166, 189, 0.22);
-    --hairline-soft: rgba(143, 166, 189, 0.12);
+    --danger: #FF8A93;
+    --hairline: rgba(156, 179, 202, 0.24);
+    --hairline-soft: rgba(156, 179, 202, 0.14);
     --focus-ring: #FFB224;
     --nav-bg: rgba(19, 39, 61, 0.96);
+    color-scheme: dark;
 }}
 
+:root[data-theme="light"],
 .cue-theme-root[data-theme="light"] {{
     --bg: #F3F6F9;
     --surface: #FFFFFF;
@@ -71,15 +75,18 @@ pub fn build_stylesheet() -> String {
     --text-muted: #455C73;
     --accent: #8A5200;
     --accent-ink: #FFFFFF;
-    --seen: #0E8F77;
+    --seen: #0B7A65;
     --seen-ink: #FFFFFF;
+    --danger: #B4232C;
     --hairline: rgba(19, 39, 61, 0.16);
     --hairline-soft: rgba(19, 39, 61, 0.08);
     --focus-ring: #8A5200;
     --nav-bg: rgba(243, 246, 249, 0.96);
+    color-scheme: light;
 }}
 
 @media (prefers-color-scheme: light) {{
+    :root[data-theme="system"],
     .cue-theme-root[data-theme="system"] {{
         --bg: #F3F6F9;
         --surface: #FFFFFF;
@@ -87,12 +94,14 @@ pub fn build_stylesheet() -> String {
         --text-muted: #455C73;
         --accent: #8A5200;
         --accent-ink: #FFFFFF;
-        --seen: #0E8F77;
+        --seen: #0B7A65;
         --seen-ink: #FFFFFF;
+        --danger: #B4232C;
         --hairline: rgba(19, 39, 61, 0.16);
         --hairline-soft: rgba(19, 39, 61, 0.08);
         --focus-ring: #8A5200;
         --nav-bg: rgba(243, 246, 249, 0.96);
+        color-scheme: light;
     }}
 }}
 
@@ -119,7 +128,8 @@ body {{
     font-family: var(--font-body);
     font-size: var(--fs-16);
     line-height: 1.5;
-    background: #13273D;
+    background: var(--bg);
+    color: var(--text);
 }}
 
 .cue-theme-root {{
@@ -127,6 +137,22 @@ body {{
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-body);
+}}
+
+.cue-skip-link {{
+    position: absolute;
+    left: -9999px;
+    top: 8px;
+    z-index: 100;
+    padding: 10px 16px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+}}
+
+.cue-skip-link:focus {{
+    left: 12px;
 }}
 
 .cue-app-frame {{
@@ -143,13 +169,25 @@ a {{
 
 button,
 input,
-select {{
+select,
+textarea {{
     font-family: inherit;
     font-size: inherit;
     color: inherit;
 }}
 
 :focus-visible {{
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}}
+
+.cue-title-banner :focus-visible,
+.cue-ep-hero :focus-visible {{
+    outline: 2px solid #FFB224;
+    outline-offset: 2px;
+}}
+
+.cue-file-label:focus-within {{
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
 }}
@@ -416,6 +454,12 @@ p {{
     font-size: var(--fs-16);
 }}
 
+.cue-select option,
+.cue-title-controls select option {{
+    background: var(--surface);
+    color: var(--text);
+}}
+
 .cue-input::placeholder {{
     color: var(--text-muted);
 }}
@@ -662,12 +706,17 @@ p {{
 }}
 
 .cue-btn-danger {{
-    border-color: #E06C75;
-    color: #E06C75;
+    border-color: var(--danger);
+    color: var(--danger);
 }}
 
 .cue-danger-box {{
-    border-color: #E06C75;
+    border-color: var(--danger);
+}}
+
+.cue-crash-box {{
+    border-color: var(--accent);
+    margin-top: 24px;
 }}
 
 .cue-about-brand {{
@@ -675,11 +724,35 @@ p {{
     margin-bottom: 6px;
 }}
 
+.cue-tmdb-badge {{
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #13273D;
+    margin: 10px 0 12px;
+}}
+
 .cue-tmdb-logo {{
     display: block;
     width: 96px;
     max-width: 100%;
     height: auto;
+}}
+
+.cue-update-bar {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    font-size: var(--fs-14);
+    font-weight: 600;
 }}
 
 .cue-empty {{
@@ -1140,13 +1213,62 @@ p {{
     margin-top: 4px;
 }}
 
+.cue-rail-brand {{
+    display: none;
+}}
+
+.cue-split-layout {{
+    display: block;
+}}
+
+.cue-split-list {{
+    min-width: 0;
+}}
+
+.cue-split-list-desktop-only {{
+    display: none;
+}}
+
+.cue-split-detail {{
+    display: none;
+    min-width: 0;
+}}
+
+.cue-split-detail.cue-split-detail-always {{
+    display: block;
+}}
+
+.cue-pane-item.is-active {{
+    background: var(--surface);
+    border-left: 3px solid var(--accent);
+    padding-left: 8px;
+    border-radius: 6px;
+}}
+
 @media (prefers-reduced-motion: reduce) {{
-    .cue-ep-still-img {{
-        transition: none;
+    *,
+    *::before,
+    *::after {{
+        transition: none !important;
+        animation: none !important;
+        scroll-behavior: auto !important;
     }}
 }}
 
-/* Wide screen framing */
+/* Overflow & 200% text zoom safety */
+.cue-row-title,
+.cue-page-title,
+.cue-ep-title {{
+    overflow-wrap: anywhere;
+}}
+
+@media (max-width: 480px) {{
+    .cue-library-tools {{
+        grid-template-columns: 1fr;
+    }}
+}}
+
+/* Wide screen framing (tablets & desktops) */
 @media (min-width: 760px) {{
     .cue-app-frame {{
         padding: 28px 24px 110px;
@@ -1162,6 +1284,173 @@ p {{
         border-radius: 0 0 10px 10px;
     }}
 }}
+
+@media (min-width: 900px) {{
+    .cue-bottom-nav {{
+        top: 0;
+        bottom: 0;
+        left: 0;
+        right: auto;
+        width: 200px;
+        border-top: none;
+        border-right: 1px solid var(--hairline);
+        padding: 24px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }}
+    .cue-rail-brand {{
+        display: block;
+        font-family: var(--font-display);
+        font-size: var(--fs-26);
+        font-weight: 700;
+        padding: 0 12px;
+        color: var(--text);
+    }}
+    .cue-bottom-nav-inner {{
+        max-width: none;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }}
+    .cue-nav-tab {{
+        min-height: 46px;
+        justify-content: flex-start;
+        padding: 0 12px;
+        border-top: none;
+        border-left: 3px solid transparent;
+        border-radius: 8px;
+    }}
+    .cue-nav-tab[aria-current="page"] {{
+        background: var(--surface);
+        border-top-color: transparent;
+        border-left-color: var(--accent);
+    }}
+    .cue-app-frame {{
+        margin-left: 200px;
+        max-width: 1240px;
+        padding: 28px 28px 48px;
+    }}
+    .cue-undo-bar {{
+        bottom: 24px;
+        left: calc(50% + 100px);
+        width: min(640px, calc(100vw - 256px));
+    }}
+    .cue-split-layout {{
+        display: grid;
+        grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+        gap: 24px;
+        align-items: start;
+    }}
+    .cue-split-list-desktop-only {{
+        display: block;
+    }}
+    .cue-split-detail {{
+        display: block;
+        background: var(--surface);
+        border: 1px solid var(--hairline);
+        border-radius: 12px;
+        padding: 20px;
+        position: sticky;
+        top: 24px;
+        max-height: calc(100vh - 48px);
+        overflow-y: auto;
+    }}
+    .cue-split-detail.cue-split-detail-always {{
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        padding: 0;
+        position: static;
+        max-height: none;
+        overflow-y: visible;
+    }}
+    .cue-title-banner.is-embedded {{
+        margin: -20px -20px 20px;
+        padding: 16px 20px 22px;
+        border-radius: 11px 11px 0 0;
+    }}
+    .cue-title-banner:not(.is-embedded),
+    .cue-ep-hero {{
+        margin: 0 0 24px;
+        border-radius: 12px;
+    }}
+}}
 "#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tint::contrast_ratio;
+
+    const MIN_AA_CONTRAST: f64 = 4.5;
+
+    #[test]
+    fn dark_and_light_theme_token_pairs_meet_wcag_aa_contrast() {
+        let dark_bg = (0x13, 0x27, 0x3D);
+        let dark_surface = (0x1D, 0x3A, 0x57);
+        let dark_text = (0xE8, 0xEE, 0xF4);
+        let dark_muted = (0x9C, 0xB3, 0xCA);
+        let dark_accent = (0xFF, 0xB2, 0x24);
+        let dark_accent_ink = (0x13, 0x27, 0x3D);
+        let dark_seen = (0x3C, 0xC9, 0xA8);
+        let dark_seen_ink = (0x13, 0x27, 0x3D);
+        let dark_danger = (0xFF, 0x8A, 0x93);
+
+        let dark_pairs = [
+            ("dark text on bg", dark_text, dark_bg),
+            ("dark text on surface", dark_text, dark_surface),
+            ("dark muted on bg", dark_muted, dark_bg),
+            ("dark muted on surface", dark_muted, dark_surface),
+            ("dark accent on bg", dark_accent, dark_bg),
+            ("dark accent on surface", dark_accent, dark_surface),
+            ("dark accent ink on accent", dark_accent_ink, dark_accent),
+            ("dark seen on bg", dark_seen, dark_bg),
+            ("dark seen on surface", dark_seen, dark_surface),
+            ("dark seen ink on seen", dark_seen_ink, dark_seen),
+            ("dark danger on bg", dark_danger, dark_bg),
+            ("dark danger on surface", dark_danger, dark_surface),
+        ];
+        for (label, fg, bg) in dark_pairs {
+            let ratio = contrast_ratio(fg, bg);
+            assert!(
+                ratio >= MIN_AA_CONTRAST,
+                "{label} failed AA contrast: {ratio:.2}"
+            );
+        }
+
+        let light_bg = (0xF3, 0xF6, 0xF9);
+        let light_surface = (0xFF, 0xFF, 0xFF);
+        let light_text = (0x13, 0x27, 0x3D);
+        let light_muted = (0x45, 0x5C, 0x73);
+        let light_accent = (0x8A, 0x52, 0x00);
+        let light_accent_ink = (0xFF, 0xFF, 0xFF);
+        let light_seen = (0x0B, 0x7A, 0x65);
+        let light_seen_ink = (0xFF, 0xFF, 0xFF);
+        let light_danger = (0xB4, 0x23, 0x2C);
+
+        let light_pairs = [
+            ("light text on bg", light_text, light_bg),
+            ("light text on surface", light_text, light_surface),
+            ("light muted on bg", light_muted, light_bg),
+            ("light muted on surface", light_muted, light_surface),
+            ("light accent on bg", light_accent, light_bg),
+            ("light accent on surface", light_accent, light_surface),
+            ("light accent ink on accent", light_accent_ink, light_accent),
+            ("light seen on bg", light_seen, light_bg),
+            ("light seen on surface", light_seen, light_surface),
+            ("light seen ink on seen", light_seen_ink, light_seen),
+            ("light danger on bg", light_danger, light_bg),
+            ("light danger on surface", light_danger, light_surface),
+        ];
+        for (label, fg, bg) in light_pairs {
+            let ratio = contrast_ratio(fg, bg);
+            assert!(
+                ratio >= MIN_AA_CONTRAST,
+                "{label} failed AA contrast: {ratio:.2}"
+            );
+        }
+    }
 }

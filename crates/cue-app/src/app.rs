@@ -4,6 +4,8 @@ use dioxus::prelude::*;
 
 use cue_core::ThemePreference;
 
+use crate::crash::CrashFallback;
+use crate::pwa::sync_document_theme;
 use crate::state::AppState;
 use crate::styles::build_stylesheet;
 
@@ -75,11 +77,17 @@ pub fn App() -> Element {
     let state = AppState::use_init();
     use_context_provider(|| state);
 
-    let theme_attr = match state.settings.read().theme {
+    let pref = state.settings.read().theme;
+    let theme_attr = match pref {
         ThemePreference::System => "system",
         ThemePreference::Dark => "dark",
         ThemePreference::Light => "light",
     };
+
+    use_effect(move || {
+        let current_pref = state.settings.read().theme;
+        sync_document_theme(current_pref);
+    });
 
     let css = use_memo(build_stylesheet);
 
@@ -88,7 +96,10 @@ pub fn App() -> Element {
         div {
             class: "cue-theme-root",
             "data-theme": "{theme_attr}",
-            Router::<Route> {}
+            ErrorBoundary {
+                handle_error: move |errors| rsx! { CrashFallback { errors } },
+                Router::<Route> {}
+            }
         }
     }
 }

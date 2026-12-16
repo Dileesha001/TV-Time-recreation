@@ -26,11 +26,14 @@ pub fn AboutScreen() -> Element {
 
         section { class: "cue-card-box", style: "margin-bottom: 24px;",
             h2 { class: "cue-section-heading", style: "margin-top: 0;", "Catalog data" }
-            div { style: "margin: 10px 0 12px;",
+            div { class: "cue-tmdb-badge",
                 img {
                     src: "{TMDB_LOGO}",
                     alt: "The Movie Database (TMDB)",
+                    width: "96",
+                    height: "69",
                     class: "cue-tmdb-logo",
+                    decoding: "async",
                 }
             }
             p { class: "cue-page-sub",

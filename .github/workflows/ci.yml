@@ -55,26 +55,64 @@ jobs:
         timeout-minutes: 5
         run: node crates/cue-api/tests/wrangler_e2e.mjs
 
+      - name: Install wasm-opt and brotli
+        run: sudo apt-get update && sudo apt-get install -y binaryen brotli
+
       - name: Build WASM release
         run: cargo build -p cue-app --target wasm32-unknown-unknown --release
 
-      - name: Check WASM bundle size
+      - name: Optimize and check WASM bundle size
         run: |
           WASM_FILE="target/wasm32-unknown-unknown/release/cue-app.wasm"
+          OPT_FILE="target/wasm32-unknown-unknown/release/cue-app.opt.wasm"
           if [ ! -f "$WASM_FILE" ]; then
             echo "WASM binary not found at $WASM_FILE"
             exit 1
           fi
-          gzip -k -f -9 "$WASM_FILE"
-          SIZE_BYTES=$(wc -c < "${WASM_FILE}.gz")
-          SIZE_KB=$((SIZE_BYTES / 1024))
-          echo "Compressed WASM size: ${SIZE_BYTES} bytes (${SIZE_KB} KB)"
+          wasm-opt -Oz --all-features "$WASM_FILE" -o "$OPT_FILE"
+          gzip -k -f -9 "$OPT_FILE"
+          brotli -k -f -q 11 "$OPT_FILE"
+          GZ_BYTES=$(wc -c < "${OPT_FILE}.gz")
+          BR_BYTES=$(wc -c < "${OPT_FILE}.br")
+          GZ_KB=$((GZ_BYTES / 1024))
+          BR_KB=$((BR_BYTES / 1024))
+          echo "Optimized WASM gzip size: ${GZ_BYTES} bytes (${GZ_KB} KB)"
+          echo "Optimized WASM brotli size: ${BR_BYTES} bytes (${BR_KB} KB)"
           WARN_LIMIT=1572864
           FAIL_LIMIT=3145728
-          if [ "$SIZE_BYTES" -gt "$FAIL_LIMIT" ]; then
-            echo "::error::Compressed WASM bundle (${SIZE_BYTES} bytes) exceeds hard limit of 3 MB (${FAIL_LIMIT} bytes)."
+          if [ "$BR_BYTES" -gt "$FAIL_LIMIT" ] || [ "$GZ_BYTES" -gt "$FAIL_LIMIT" ]; then
+            echo "::error::Compressed WASM bundle exceeds hard limit of 3 MB (${FAIL_LIMIT} bytes)."
             exit 1
-          elif [ "$SIZE_BYTES" -gt "$WARN_LIMIT" ]; then
-            echo "::warning::Compressed WASM bundle (${SIZE_BYTES} bytes) exceeds 1.5 MB target (${WARN_LIMIT} bytes)."
+          elif [ "$BR_BYTES" -gt "$WARN_LIMIT" ] || [ "$GZ_BYTES" -gt "$WARN_LIMIT" ]; then
+            echo "::warning::Compressed WASM bundle exceeds 1.5 MB target (${WARN_LIMIT} bytes)."
           fi
+
+  security:
+    name: Security Audit & Dependency Policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout (SHA-256 repo)
+        run: |
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install cargo-audit and cargo-deny
+        run: |
+          curl -fsSL "https://github.com/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz" | tar -xz -C "${HOME}/.cargo/bin"
+          cargo binstall -y cargo-audit cargo-deny
+
+      - name: Audit advisories
+        run: cargo audit
+
+      - name: Check licenses and sources
+        run: cargo deny check
 
