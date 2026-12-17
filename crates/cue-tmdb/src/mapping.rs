@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::types::{
-    TmdbCompany, TmdbCredits, TmdbEpisode, TmdbMediaSummary, TmdbMovieDetails, TmdbSeasonDetails,
-    TmdbTvDetails, TmdbWatchProvider, TmdbWatchProvidersResponse,
+    TmdbCompany, TmdbCredits, TmdbEpisode, TmdbFindResponse, TmdbMediaSummary, TmdbMovieDetails,
+    TmdbSeasonDetails, TmdbTvDetails, TmdbWatchProvider, TmdbWatchProvidersResponse,
 };
 
 /// A TMDB payload did not contain enough valid information to create a core value.
@@ -260,6 +260,38 @@ pub fn map_movie_summary(summary: &TmdbMediaSummary) -> Result<Title, MappingErr
         tint: None,
         details: TitleDetails::default(),
     })
+}
+
+/// Maps `movie_results` and `tv_results` from TMDB `/3/find` into prioritized Cue [`Title`] matches.
+pub fn map_find_match(resp: &TmdbFindResponse, preferred_kind: Option<TitleKind>) -> Vec<Title> {
+    let mut tv_mapped = Vec::new();
+    for item in &resp.tv_results {
+        let mut normalized = item.clone();
+        normalized.media_type = Some("tv".to_string());
+        if let Ok(title) = map_tv_summary(&normalized) {
+            tv_mapped.push(title);
+        }
+    }
+
+    let mut movie_mapped = Vec::new();
+    for item in &resp.movie_results {
+        let mut normalized = item.clone();
+        normalized.media_type = Some("movie".to_string());
+        if let Ok(title) = map_movie_summary(&normalized) {
+            movie_mapped.push(title);
+        }
+    }
+
+    match preferred_kind {
+        Some(TitleKind::Movie) => {
+            movie_mapped.extend(tv_mapped);
+            movie_mapped
+        }
+        Some(TitleKind::Tv) | None => {
+            tv_mapped.extend(movie_mapped);
+            tv_mapped
+        }
+    }
 }
 
 /// Maps detailed TV metadata, leaving absent or malformed air dates empty.

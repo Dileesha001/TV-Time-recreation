@@ -10,6 +10,7 @@ use cue_core::{
 use crate::app::Route;
 use crate::clock::{local_today, now_utc};
 use crate::components::status_banner::{ErrorBanner, OfflineBanner};
+use crate::import_session::has_resumable_import_session;
 use crate::pwa::{InstallStatus, trigger_install_prompt};
 use crate::state::AppState;
 use crate::transfer::{csv_backup_filename, json_backup_filename, trigger_download};
@@ -423,6 +424,13 @@ pub fn YouScreen() -> Element {
                 }
                 Link { to: Route::Lists {}, class: "cue-btn", style: "display: inline-flex; align-items: center;",
                     "Custom lists"
+                }
+                Link { to: Route::Import {}, class: "cue-btn", style: "display: inline-flex; align-items: center;",
+                    if has_resumable_import_session() {
+                        "Resume import"
+                    } else {
+                        "Import history (TV Time, Trakt, CSV)"
+                    }
                 }
             }
         }

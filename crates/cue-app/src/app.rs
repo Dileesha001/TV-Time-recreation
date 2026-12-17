@@ -21,6 +21,7 @@ mod route_def {
     use crate::screens::calendar::CalendarScreen as Calendar;
     use crate::screens::discover::DiscoverScreen as Discover;
     use crate::screens::episode::EpisodeDetailScreen as EpisodeDetail;
+    use crate::screens::import::ImportScreen as Import;
     use crate::screens::library::LibraryScreen as Library;
     use crate::screens::lists::ListsScreen as Lists;
     use crate::screens::search::SearchScreen as Search;
@@ -58,6 +59,8 @@ mod route_def {
         SeriesEnd { id: u64 },
         #[route("/about")]
         About {},
+        #[route("/import")]
+        Import {},
         #[end_layout]
         #[route("/:..segments")]
         NotFound { segments: Vec<String> },

@@ -184,6 +184,30 @@ impl RateLimiter {
             crossed_alert_threshold,
         })
     }
+
+    /// Checks and records one uncached subrequest against only the global daily cap
+    /// (used inside batched `/api/resolve` calls after per-client miss rate was checked once).
+    pub fn check_daily_upstream_budget(
+        &mut self,
+        now_ms: u64,
+        daily_cap: u32,
+    ) -> Result<UpstreamBudgetStatus, UpstreamLimitReason> {
+        self.rotate_day_if_needed(now_ms);
+        if self.daily_upstream_calls >= daily_cap {
+            return Err(UpstreamLimitReason::DailyCapReached);
+        }
+        self.daily_upstream_calls = self.daily_upstream_calls.saturating_add(1);
+        let eighty_percent = (daily_cap.saturating_mul(4)).div_ceil(5).max(1);
+        let crossed_alert_threshold =
+            !self.alert_logged_for_day && self.daily_upstream_calls >= eighty_percent;
+        if crossed_alert_threshold {
+            self.alert_logged_for_day = true;
+        }
+        Ok(UpstreamBudgetStatus {
+            daily_count: self.daily_upstream_calls,
+            crossed_alert_threshold,
+        })
+    }
 }
 
 #[cfg(test)]

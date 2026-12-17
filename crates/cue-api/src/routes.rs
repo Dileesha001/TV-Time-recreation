@@ -9,6 +9,7 @@ pub const MAX_QUERY_CHARS: usize = 100;
 pub const MAX_QUERY_BYTES: usize = 256;
 pub const MAX_TMDB_ID: u64 = 999_999_999;
 pub const MAX_SEASON_NUMBER: u32 = 1_000;
+pub const MAX_BATCH_RESOLVE_IDS: usize = 10;
 pub const DEFAULT_ALLOWED_ORIGINS: &str = "https://cue-app-d2i.pages.dev";
 
 /// Media kind accepted by `/api/title/{kind}/{id}`.
@@ -27,14 +28,77 @@ impl TitleKindParam {
     }
 }
 
+/// External database identifier source supported by `/api/find` and `/api/resolve`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExternalSourceParam {
+    ImdbId,
+    TvdbId,
+}
+
+impl ExternalSourceParam {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ImdbId => "imdb_id",
+            Self::TvdbId => "tvdb_id",
+        }
+    }
+
+    pub const fn short_prefix(self) -> &'static str {
+        match self {
+            Self::ImdbId => "imdb",
+            Self::TvdbId => "tvdb",
+        }
+    }
+}
+
+/// Single parsed lookup item for batched `/api/resolve`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExternalLookupParam {
+    pub source: ExternalSourceParam,
+    pub external_id: String,
+}
+
+impl ExternalLookupParam {
+    /// Converts this item into its equivalent single [`ApiRoute::Find`].
+    pub fn as_find_route(&self) -> ApiRoute {
+        ApiRoute::Find {
+            source: self.source,
+            external_id: self.external_id.clone(),
+        }
+    }
+
+    /// Formats this lookup back into its query token (`imdb:tt...` or `tvdb:123`).
+    pub fn query_token(&self) -> String {
+        format!("{}:{}", self.source.short_prefix(), self.external_id)
+    }
+}
+
 /// Validated `cue-api` endpoint routes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApiRoute {
     Health,
-    Search { query: String },
-    Title { kind: TitleKindParam, id: u64 },
-    Providers { kind: TitleKindParam, id: u64 },
-    Season { id: u64, season: u32 },
+    Search {
+        query: String,
+    },
+    Title {
+        kind: TitleKindParam,
+        id: u64,
+    },
+    Providers {
+        kind: TitleKindParam,
+        id: u64,
+    },
+    Season {
+        id: u64,
+        season: u32,
+    },
+    Find {
+        source: ExternalSourceParam,
+        external_id: String,
+    },
+    ResolveBatch {
+        lookups: Vec<ExternalLookupParam>,
+    },
     Trending,
 }
 
@@ -75,6 +139,23 @@ pub fn parse_route(method: &str, full_url: &str) -> Result<ApiRoute, ApiError> {
             let id = parse_tmdb_id(id_str)?;
             let season = parse_season_number(season_str)?;
             Ok(ApiRoute::Season { id, season })
+        }
+        ["", "api", "find", source_str, ext_id_str] => {
+            let source = parse_external_source(source_str)?;
+            let external_id = parse_external_id(source, ext_id_str)?;
+            Ok(ApiRoute::Find {
+                source,
+                external_id,
+            })
+        }
+        ["", "api", "resolve"] => {
+            let raw_ids = url
+                .query_pairs()
+                .find(|(key, _)| key == "ids")
+                .map(|(_, val)| val.into_owned())
+                .unwrap_or_default();
+            let lookups = parse_resolve_ids(&raw_ids)?;
+            Ok(ApiRoute::ResolveBatch { lookups })
         }
         ["", "api", "trending"] => Ok(ApiRoute::Trending),
         _ => Err(ApiError::not_found()),
@@ -126,6 +207,81 @@ fn parse_season_number(raw: &str) -> Result<u32, ApiError> {
     Ok(season)
 }
 
+fn parse_external_source(raw: &str) -> Result<ExternalSourceParam, ApiError> {
+    match raw {
+        "imdb" | "imdb_id" => Ok(ExternalSourceParam::ImdbId),
+        "tvdb" | "tvdb_id" => Ok(ExternalSourceParam::TvdbId),
+        _ => Err(ApiError::invalid_external_source()),
+    }
+}
+
+fn parse_external_id(source: ExternalSourceParam, raw: &str) -> Result<String, ApiError> {
+    let trimmed = raw.trim();
+    match source {
+        ExternalSourceParam::ImdbId => {
+            let lower = trimmed.to_ascii_lowercase();
+            let Some(digits) = lower.strip_prefix("tt") else {
+                return Err(ApiError::invalid_external_id());
+            };
+            if digits.is_empty() || digits.len() > 12 || !digits.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err(ApiError::invalid_external_id());
+            }
+            Ok(lower)
+        }
+        ExternalSourceParam::TvdbId => {
+            if trimmed.is_empty()
+                || trimmed.len() > 10
+                || !trimmed.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err(ApiError::invalid_external_id());
+            }
+            let num: u64 = trimmed
+                .parse()
+                .map_err(|_| ApiError::invalid_external_id())?;
+            if num == 0 {
+                return Err(ApiError::invalid_external_id());
+            }
+            Ok(num.to_string())
+        }
+    }
+}
+
+fn parse_resolve_ids(raw: &str) -> Result<Vec<ExternalLookupParam>, ApiError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::invalid_batch_ids());
+    }
+    let mut lookups = Vec::new();
+    for token in trimmed.split(',') {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        let Some((prefix, ext_id)) = token.split_once(':') else {
+            return Err(ApiError::invalid_batch_ids());
+        };
+        let source =
+            parse_external_source(prefix.trim()).map_err(|_| ApiError::invalid_batch_ids())?;
+        let normalized_id =
+            parse_external_id(source, ext_id).map_err(|_| ApiError::invalid_batch_ids())?;
+        let param = ExternalLookupParam {
+            source,
+            external_id: normalized_id,
+        };
+        if !lookups.contains(&param) {
+            lookups.push(param);
+        }
+        if lookups.len() > MAX_BATCH_RESOLVE_IDS {
+            return Err(ApiError::invalid_batch_ids());
+        }
+    }
+    if lookups.is_empty() {
+        return Err(ApiError::invalid_batch_ids());
+    }
+    Ok(lookups)
+}
+
 /// Builds the upstream TMDB v3 URL for a validated [`ApiRoute`].
 pub fn tmdb_url(base_url: &str, route: &ApiRoute) -> Result<Url, ApiError> {
     let base = base_url.trim().trim_end_matches('/');
@@ -157,12 +313,20 @@ pub fn tmdb_url(base_url: &str, route: &ApiRoute) -> Result<Url, ApiError> {
             &[("language", "en-US")],
         )
         .map_err(|_| ApiError::internal()),
+        ApiRoute::Find {
+            source,
+            external_id,
+        } => Url::parse_with_params(
+            &format!("{base}/find/{external_id}"),
+            &[("external_source", source.as_str()), ("language", "en-US")],
+        )
+        .map_err(|_| ApiError::internal()),
         ApiRoute::Trending => Url::parse_with_params(
             &format!("{base}/trending/all/week"),
             &[("language", "en-US")],
         )
         .map_err(|_| ApiError::internal()),
-        ApiRoute::Health => Err(ApiError::internal()),
+        ApiRoute::Health | ApiRoute::ResolveBatch { .. } => Err(ApiError::internal()),
     }
 }
 
@@ -186,8 +350,15 @@ pub fn cache_key_url(route: &ApiRoute) -> Option<String> {
         ApiRoute::Season { id, season } => {
             Some(format!("https://cue-api.cache/v3/season/{id}/{season}"))
         }
+        ApiRoute::Find {
+            source,
+            external_id,
+        } => Some(format!(
+            "https://cue-api.cache/v1/find/{}/{external_id}",
+            source.as_str()
+        )),
         ApiRoute::Trending => Some("https://cue-api.cache/v2/trending/week".to_string()),
-        ApiRoute::Health => None,
+        ApiRoute::Health | ApiRoute::ResolveBatch { .. } => None,
     }
 }
 
@@ -200,8 +371,12 @@ pub fn kv_cache_key(route: &ApiRoute) -> Option<String> {
         ApiRoute::Title { kind, id } => Some(format!("title:v3:{}:{id}", kind.as_str())),
         ApiRoute::Providers { kind, id } => Some(format!("providers:v1:{}:{id}", kind.as_str())),
         ApiRoute::Season { id, season } => Some(format!("season:v3:{id}:{season}")),
+        ApiRoute::Find {
+            source,
+            external_id,
+        } => Some(format!("find:v1:{}:{external_id}", source.as_str())),
         ApiRoute::Trending => Some("trending:v2:week".to_string()),
-        ApiRoute::Health | ApiRoute::Search { .. } => None,
+        ApiRoute::Health | ApiRoute::Search { .. } | ApiRoute::ResolveBatch { .. } => None,
     }
 }
 
@@ -264,6 +439,31 @@ mod tests {
             Ok(ApiRoute::Providers {
                 kind: TitleKindParam::Tv,
                 id: 95396
+            })
+        );
+        assert_eq!(
+            parse_route("GET", "https://api.example/api/find/imdb_id/TT0903747"),
+            Ok(ApiRoute::Find {
+                source: ExternalSourceParam::ImdbId,
+                external_id: "tt0903747".to_string(),
+            })
+        );
+        assert_eq!(
+            parse_route(
+                "GET",
+                "https://api.example/api/resolve?ids=imdb:tt0903747,tvdb:81189,imdb:tt0903747"
+            ),
+            Ok(ApiRoute::ResolveBatch {
+                lookups: vec![
+                    ExternalLookupParam {
+                        source: ExternalSourceParam::ImdbId,
+                        external_id: "tt0903747".to_string(),
+                    },
+                    ExternalLookupParam {
+                        source: ExternalSourceParam::TvdbId,
+                        external_id: "81189".to_string(),
+                    },
+                ],
             })
         );
     }

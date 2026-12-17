@@ -1,0 +1,18 @@
+{
+  "movie_results": [],
+  "person_results": [],
+  "tv_results": [
+    {
+      "id": 1001,
+      "name": "Harbor Light",
+      "original_name": "Harbor Light",
+      "poster_path": "/harbor-light.jpg",
+      "media_type": "tv",
+      "first_air_date": "2024-03-15",
+      "genre_ids": [18, 9648],
+      "overview": "Unused verbose overview that should be trimmed"
+    }
+  ],
+  "tv_episode_results": [],
+  "tv_season_results": []
+}

@@ -1,0 +1,71 @@
+{
+  "shows": [
+    {
+      "last_watched_at": "2025-04-02T22:00:00.000Z",
+      "show": {
+        "title": "Breaking Bad",
+        "year": 2008,
+        "ids": {
+          "trakt": 1388,
+          "slug": "breaking-bad",
+          "tvdb": 81189,
+          "imdb": "tt0903747",
+          "tmdb": 1396
+        }
+      },
+      "seasons": [
+        {
+          "number": 1,
+          "episodes": [
+            { "number": 1, "plays": 1, "last_watched_at": "2025-04-01T20:00:00.000Z" },
+            { "number": 2, "plays": 1, "last_watched_at": "2025-04-02T22:00:00.000Z" }
+          ]
+        }
+      ]
+    }
+  ],
+  "movies": [
+    {
+      "last_watched_at": "2025-05-01T19:15:00.000Z",
+      "movie": {
+        "title": "Arrival",
+        "year": 2016,
+        "ids": {
+          "trakt": 225851,
+          "imdb": "tt2543164",
+          "tmdb": 329865
+        }
+      }
+    }
+  ],
+  "watchlist": [
+    {
+      "listed_at": "2025-06-01T10:00:00.000Z",
+      "type": "show",
+      "show": {
+        "title": "Dark",
+        "year": 2017,
+        "ids": {
+          "trakt": 117981,
+          "tvdb": 334824,
+          "imdb": "tt5753856",
+          "tmdb": 70523
+        }
+      }
+    }
+  ],
+  "ratings": [
+    {
+      "rated_at": "2025-05-02T09:00:00.000Z",
+      "rating": 9,
+      "type": "movie",
+      "movie": {
+        "title": "Arrival",
+        "year": 2016,
+        "ids": {
+          "tmdb": 329865
+        }
+      }
+    }
+  ]
+}

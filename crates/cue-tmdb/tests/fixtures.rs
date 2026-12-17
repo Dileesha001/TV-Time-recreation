@@ -1,12 +1,12 @@
 //! Offline integration tests backed by small, hand-written TMDB JSON fixtures.
 
 use chrono::NaiveDate;
-use cue_core::{TitleId, TitleStatus};
+use cue_core::{TitleId, TitleKind, TitleStatus};
 use cue_tmdb::{
-    TmdbConfiguration, TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails,
-    TmdbTrendingResponse, TmdbTvDetails, TmdbWatchProvidersResponse, map_movie_details,
-    map_movie_summary, map_season_episodes, map_tv_details, map_tv_summary,
-    map_watch_providers_response,
+    TmdbConfiguration, TmdbFindResponse, TmdbMovieDetails, TmdbSearchMultiResponse,
+    TmdbSeasonDetails, TmdbTrendingResponse, TmdbTvDetails, TmdbWatchProvidersResponse,
+    map_find_match, map_movie_details, map_movie_summary, map_season_episodes, map_tv_details,
+    map_tv_summary, map_watch_providers_response,
 };
 
 const SEARCH_MULTI_JSON: &str = include_str!("fixtures/search_multi.json");
@@ -16,6 +16,7 @@ const SEASON_DETAILS_JSON: &str = include_str!("fixtures/season_details.json");
 const SEASON_SPECIALS_JSON: &str = include_str!("fixtures/season_specials.json");
 const TRENDING_JSON: &str = include_str!("fixtures/trending.json");
 const WATCH_PROVIDERS_JSON: &str = include_str!("fixtures/watch_providers.json");
+const FIND_EXTERNAL_JSON: &str = include_str!("fixtures/find_external.json");
 const CONFIGURATION_JSON: &str = include_str!("fixtures/configuration.json");
 
 #[test]
@@ -134,6 +135,16 @@ fn watch_providers_fixture_deserializes_and_maps_non_empty_regions() {
     assert!(!mapped.contains_key("GB"));
     assert_eq!(mapped["US"].stream[0].name, "Harbor+");
     assert_eq!(mapped["US"].rent[0].name, "Apple TV");
+}
+
+#[test]
+fn find_external_fixture_deserializes_and_maps() {
+    let raw: TmdbFindResponse =
+        serde_json::from_str(FIND_EXTERNAL_JSON).expect("parse find_external fixture");
+    let mapped = map_find_match(&raw, Some(TitleKind::Tv));
+    assert_eq!(mapped.len(), 1);
+    assert_eq!(mapped[0].id(), TitleId::tv(1001));
+    assert_eq!(mapped[0].name, "Harbor Light");
 }
 
 #[test]

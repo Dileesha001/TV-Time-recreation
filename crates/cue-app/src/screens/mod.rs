@@ -4,6 +4,7 @@ pub mod about;
 pub mod calendar;
 pub mod discover;
 pub mod episode;
+pub mod import;
 pub mod library;
 pub mod lists;
 pub mod search;

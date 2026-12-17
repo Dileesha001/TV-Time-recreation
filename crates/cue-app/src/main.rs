@@ -7,6 +7,7 @@ mod components;
 mod crash;
 #[cfg(debug_assertions)]
 mod demo;
+mod import_session;
 mod library_logic;
 mod local_cache;
 mod pwa;

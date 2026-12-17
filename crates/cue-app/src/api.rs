@@ -4,8 +4,8 @@ use std::fmt;
 
 use cue_core::TitleKind;
 use cue_tmdb::{
-    TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails, TmdbTrendingResponse,
-    TmdbTvDetails, TmdbWatchProvidersResponse,
+    BatchResolveResponse, TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails,
+    TmdbTrendingResponse, TmdbTvDetails, TmdbWatchProvidersResponse,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -213,6 +213,25 @@ impl ApiClient {
         format!("{}/api/providers/{kind_str}/{id}", self.base_url)
     }
 
+    #[cfg(test)]
+    pub fn find_url(&self, source: &str, external_id: &str) -> String {
+        format!(
+            "{}/api/find/{}/{}",
+            self.base_url,
+            encode_query_component(source.trim()),
+            encode_query_component(external_id.trim())
+        )
+    }
+
+    pub fn resolve_batch_url(&self, tokens: &[String]) -> String {
+        let joined = tokens.join(",");
+        format!(
+            "{}/api/resolve?ids={}",
+            self.base_url,
+            encode_query_component(&joined)
+        )
+    }
+
     pub async fn search(&self, query: &str) -> Result<TmdbSearchMultiResponse, ApiClientError> {
         let url = self.search_url(query);
         self.get_json_with_retry(&url).await
@@ -248,6 +267,15 @@ impl ApiClient {
         id: u64,
     ) -> Result<TmdbWatchProvidersResponse, ApiClientError> {
         let url = self.providers_url(kind, id);
+        self.get_json_with_retry(&url).await
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub async fn resolve_external_ids(
+        &self,
+        tokens: &[String],
+    ) -> Result<BatchResolveResponse, ApiClientError> {
+        let url = self.resolve_batch_url(tokens);
         self.get_json_with_retry(&url).await
     }
 
@@ -425,6 +453,14 @@ mod tests {
         assert_eq!(
             client.providers_url(TitleKind::Tv, 95396),
             "https://api.example/api/providers/tv/95396"
+        );
+        assert_eq!(
+            client.find_url("imdb_id", "tt0903747"),
+            "https://api.example/api/find/imdb_id/tt0903747"
+        );
+        assert_eq!(
+            client.resolve_batch_url(&["imdb:tt0903747".to_string(), "tvdb:81189".to_string()]),
+            "https://api.example/api/resolve?ids=imdb%3Att0903747%2Ctvdb%3A81189"
         );
 
         assert_eq!(

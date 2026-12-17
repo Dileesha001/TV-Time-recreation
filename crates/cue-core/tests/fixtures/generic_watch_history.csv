@@ -1,0 +1,5 @@
+title,kind,year,season,episode,watched_at,status,rating,note,imdb_id
+"Severance",tv,2022,1,1,2025-02-01T20:00:00Z,watching,5,"Uncanny premiere",tt11280740
+"Severance",tv,2022,1,2,2025-02-02T20:00:00Z,watching,,,tt11280740
+"Arrival",movie,2016,,,2025-03-10,completed,5,"Masterpiece",tt2543164
+"Bad Row Missing Date",tv,2020,1,1,invalid-date,watching,,,

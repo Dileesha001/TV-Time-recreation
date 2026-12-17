@@ -12,6 +12,9 @@ const KEY_TRENDING_CACHE: &str = "cue_discover_trending_v1";
 const KEY_RECENT_SEARCHES: &str = "cue_recent_searches_v1";
 const KEY_SEARCH_CACHE: &str = "cue_search_cache_v1";
 const KEY_REFRESH_LOG: &str = "cue_refresh_log_v1";
+const KEY_EXTERNAL_ID_CACHE: &str = "cue_external_id_cache_v1";
+
+const MAX_EXTERNAL_ID_CACHE_ENTRIES: usize = 1_000;
 
 const TRENDING_FRESH_MS: i64 = 6 * 3_600 * 1_000;
 const MAX_RECENT_SEARCHES: usize = 10;
@@ -279,6 +282,32 @@ pub fn save_refresh_log(log: &BTreeMap<TitleId, DateTime<Utc>>) {
         .collect();
     if let Ok(json) = serde_json::to_string(&items) {
         ls_set(KEY_REFRESH_LOG, &json);
+    }
+}
+
+/// Cached external ID (`imdb:tt...` or `tvdb:123`) -> resolved TMDB summaries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CachedExternalResolution {
+    pub movie_results: Vec<TmdbMediaSummary>,
+    pub tv_results: Vec<TmdbMediaSummary>,
+}
+
+pub fn load_external_id_cache() -> BTreeMap<String, CachedExternalResolution> {
+    ls_get(KEY_EXTERNAL_ID_CACHE)
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_external_id_cache(mut cache: BTreeMap<String, CachedExternalResolution>) {
+    while cache.len() > MAX_EXTERNAL_ID_CACHE_ENTRIES {
+        if let Some(first_key) = cache.keys().next().cloned() {
+            cache.remove(&first_key);
+        } else {
+            break;
+        }
+    }
+    if let Ok(json) = serde_json::to_string(&cache) {
+        ls_set(KEY_EXTERNAL_ID_CACHE, &json);
     }
 }
 
