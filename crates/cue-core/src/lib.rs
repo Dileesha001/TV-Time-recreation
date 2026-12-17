@@ -10,6 +10,7 @@ pub mod progress;
 pub mod refresh;
 pub mod stats;
 pub mod store;
+pub mod sync;
 pub mod time;
 pub mod up_next;
 pub mod watch;
@@ -47,6 +48,15 @@ pub use progress::{
 pub use refresh::{RefreshConfig, plan_watching_refresh};
 pub use stats::{GenreStat, WatchStats, YearlyRecap, compute_watch_stats, format_watch_duration};
 pub use store::{MemoryStore, Store, StoreError, StoreResult};
+pub use sync::{
+    EncryptedSyncRecord, MAX_PULL_LIMIT, MAX_PUSH_BATCH, MAX_SYNC_DEVICES, MAX_SYNC_GROUP_BYTES,
+    MAX_SYNC_RECORD_BYTES, MergeSummary, PairingPayload, RecordVersion, SYNC_PROTOCOL_VERSION,
+    SyncCredentials, SyncDeviceInfo, SyncError, SyncOutbox, SyncPayload, SyncRecordEnvelope,
+    SyncState, TOMBSTONE_RETENTION_MS, WrappedPairingRendezvous, collect_store_payloads,
+    collect_synced_title_ids, create_sync_credentials, decrypt_record, derive_record_key,
+    diff_store_into_outbox, encrypt_record, generate_pairing_code, generate_random_hex,
+    hash_token_hex, merge_envelopes_into_store, unwrap_pairing_payload, wrap_pairing_payload,
+};
 pub use time::{
     days_until_air_date, has_aired, is_airing_today, local_date, local_date_from_utc_minutes,
     offset_from_js_timezone_offset, offset_from_utc_minutes, parse_air_date,

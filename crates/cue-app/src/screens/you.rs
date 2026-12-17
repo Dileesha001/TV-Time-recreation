@@ -432,6 +432,9 @@ pub fn YouScreen() -> Element {
                         "Import history (TV Time, Trakt, CSV)"
                     }
                 }
+                Link { to: Route::Sync {}, class: "cue-btn", style: "display: inline-flex; align-items: center;",
+                    "Encrypted sync & devices"
+                }
             }
         }
 

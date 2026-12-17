@@ -2,13 +2,13 @@
 
 use std::fmt;
 
-use cue_core::TitleKind;
+use cue_core::{EncryptedSyncRecord, SyncDeviceInfo, TitleKind, WrappedPairingRendezvous};
 use cue_tmdb::{
     BatchResolveResponse, TmdbMovieDetails, TmdbSearchMultiResponse, TmdbSeasonDetails,
     TmdbTrendingResponse, TmdbTvDetails, TmdbWatchProvidersResponse,
 };
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_API_BASE_URL: &str = "https://cue-api.cue-api.workers.dev";
 pub const TMDB_IMAGE_BASE_URL: &str = "https://image.tmdb.org/t/p";
@@ -279,6 +279,236 @@ impl ApiClient {
         self.get_json_with_retry(&url).await
     }
 
+    pub async fn sync_create_group(
+        &self,
+        sync_id: &str,
+        device_id: &str,
+        device_token: &str,
+    ) -> Result<(), ApiClientError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            sync_id: &'a str,
+            device_id: &'a str,
+            device_token: &'a str,
+        }
+        let _: serde_json::Value = self
+            .send_json(
+                "POST",
+                &format!("{}/api/sync/group", self.base_url),
+                None,
+                Some(&Body {
+                    sync_id,
+                    device_id,
+                    device_token,
+                }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn sync_push(
+        &self,
+        bearer: &str,
+        records: &[EncryptedSyncRecord],
+    ) -> Result<SyncPushApiResponse, ApiClientError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            records: &'a [EncryptedSyncRecord],
+        }
+        self.send_json(
+            "POST",
+            &format!("{}/api/sync/push", self.base_url),
+            Some(bearer),
+            Some(&Body { records }),
+        )
+        .await
+    }
+
+    pub async fn sync_pull(
+        &self,
+        bearer: &str,
+        since: u64,
+        limit: u32,
+    ) -> Result<SyncPullApiResponse, ApiClientError> {
+        let url = format!(
+            "{}/api/sync/pull?since={since}&limit={limit}",
+            self.base_url
+        );
+        self.send_json::<(), _>("GET", &url, Some(bearer), None)
+            .await
+    }
+
+    pub async fn sync_list_devices(
+        &self,
+        bearer: &str,
+    ) -> Result<Vec<SyncDeviceInfo>, ApiClientError> {
+        #[derive(Deserialize)]
+        struct Out {
+            devices: Vec<SyncDeviceInfo>,
+        }
+        let out: Out = self
+            .send_json::<(), _>(
+                "GET",
+                &format!("{}/api/sync/devices", self.base_url),
+                Some(bearer),
+                None,
+            )
+            .await?;
+        Ok(out.devices)
+    }
+
+    pub async fn sync_revoke_device(
+        &self,
+        bearer: &str,
+        device_id: &str,
+    ) -> Result<(), ApiClientError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            device_id: &'a str,
+        }
+        let _: serde_json::Value = self
+            .send_json(
+                "POST",
+                &format!("{}/api/sync/devices/revoke", self.base_url),
+                Some(bearer),
+                Some(&Body { device_id }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn sync_pair_grant(
+        &self,
+        bearer: &str,
+        grant_id: &str,
+        bootstrap_token: &str,
+    ) -> Result<(), ApiClientError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            grant_id: &'a str,
+            bootstrap_token: &'a str,
+        }
+        let _: serde_json::Value = self
+            .send_json(
+                "POST",
+                &format!("{}/api/sync/pair/grant", self.base_url),
+                Some(bearer),
+                Some(&Body {
+                    grant_id,
+                    bootstrap_token,
+                }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn sync_pair_create(
+        &self,
+        bearer: &str,
+        wrapped: &WrappedPairingRendezvous,
+    ) -> Result<(), ApiClientError> {
+        let _: serde_json::Value = self
+            .send_json(
+                "POST",
+                &format!("{}/api/sync/pair/create", self.base_url),
+                Some(bearer),
+                Some(wrapped),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn sync_pair_fetch(
+        &self,
+        rendezvous_id: &str,
+        mark_failed: bool,
+    ) -> Result<WrappedPairingRendezvous, ApiClientError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            rendezvous_id: &'a str,
+            mark_failed: bool,
+        }
+        self.send_json(
+            "POST",
+            &format!("{}/api/sync/pair/fetch", self.base_url),
+            None,
+            Some(&Body {
+                rendezvous_id,
+                mark_failed,
+            }),
+        )
+        .await
+    }
+
+    pub async fn sync_pair_complete(
+        &self,
+        sync_id: &str,
+        grant_id: &str,
+        bootstrap_token: &str,
+        device_id: &str,
+        device_token: &str,
+    ) -> Result<(), ApiClientError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            sync_id: &'a str,
+            grant_id: &'a str,
+            bootstrap_token: &'a str,
+            device_id: &'a str,
+            device_token: &'a str,
+        }
+        let _: serde_json::Value = self
+            .send_json(
+                "POST",
+                &format!("{}/api/sync/pair/complete", self.base_url),
+                None,
+                Some(&Body {
+                    sync_id,
+                    grant_id,
+                    bootstrap_token,
+                    device_id,
+                    device_token,
+                }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn sync_delete_group(&self, bearer: &str) -> Result<(), ApiClientError> {
+        let _: serde_json::Value = self
+            .send_json::<(), _>(
+                "DELETE",
+                &format!("{}/api/sync/group", self.base_url),
+                Some(bearer),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn send_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        method: &str,
+        url: &str,
+        bearer: Option<&str>,
+        body: Option<&B>,
+    ) -> Result<T, ApiClientError> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let body_json = body
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(|err| ApiClientError::Decode(err.to_string()))?;
+            let text = wasm_impl::request_text(method, url, bearer, body_json.as_deref()).await?;
+            serde_json::from_str(&text).map_err(|err| ApiClientError::Decode(err.to_string()))
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (method, url, bearer, body);
+            Err(ApiClientError::Offline)
+        }
+    }
+
     async fn get_json_with_retry<T: DeserializeOwned>(
         &self,
         url: &str,
@@ -297,7 +527,7 @@ impl ApiClient {
     async fn get_json_once<T: DeserializeOwned>(&self, url: &str) -> Result<T, ApiClientError> {
         #[cfg(target_arch = "wasm32")]
         {
-            let text = wasm_impl::fetch_text(url).await?;
+            let text = wasm_impl::request_text("GET", url, None, None).await?;
             serde_json::from_str(&text).map_err(|err| ApiClientError::Decode(err.to_string()))
         }
 
@@ -307,6 +537,22 @@ impl ApiClient {
             Err(ApiClientError::Offline)
         }
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct SyncPushApiResponse {
+    pub accepted: usize,
+    pub next_seq: i64,
+    pub total_bytes: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub struct SyncPullApiResponse {
+    pub next_seq: i64,
+    #[serde(default)]
+    pub records: Vec<EncryptedSyncRecord>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -347,7 +593,12 @@ mod wasm_impl {
         let _ = JsFuture::from(promise).await;
     }
 
-    pub async fn fetch_text(url: &str) -> Result<String, ApiClientError> {
+    pub async fn request_text(
+        method: &str,
+        url: &str,
+        bearer: Option<&str>,
+        json_body: Option<&str>,
+    ) -> Result<String, ApiClientError> {
         let window = web_sys::window()
             .ok_or_else(|| ApiClientError::Network("browser window unavailable".into()))?;
         if !window.navigator().on_line() {
@@ -378,9 +629,25 @@ mod wasm_impl {
         };
 
         let init = RequestInit::new();
-        init.set_method("GET");
+        init.set_method(method);
         init.set_mode(RequestMode::Cors);
         init.set_signal(Some(&signal));
+
+        if bearer.is_some() || json_body.is_some() {
+            let headers = web_sys::Headers::new()
+                .map_err(|_| ApiClientError::Network("could not construct headers".into()))?;
+            if let Some(tok) = bearer {
+                let _ = headers.set("Authorization", &format!("Bearer {tok}"));
+            }
+            if json_body.is_some() {
+                let _ = headers.set("Content-Type", "application/json");
+            }
+            init.set_headers(&headers);
+        }
+
+        if let Some(body) = json_body {
+            init.set_body(&JsValue::from_str(body));
+        }
 
         let request = Request::new_with_str_and_init(url, &init)
             .map_err(|_| ApiClientError::Network("could not build HTTP request".into()))?;

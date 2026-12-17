@@ -109,6 +109,62 @@ impl ApiError {
         Self::new(403, "origin_not_allowed", "Origin is not allowed.")
     }
 
+    pub const fn unauthorized() -> Self {
+        Self::new(
+            401,
+            "unauthorized",
+            "Sync device credentials are missing, invalid, or revoked.",
+        )
+    }
+
+    pub const fn forbidden() -> Self {
+        Self::new(
+            403,
+            "forbidden",
+            "This sync group has reached the maximum device limit.",
+        )
+    }
+
+    pub const fn payload_too_large() -> Self {
+        Self::new(
+            413,
+            "payload_too_large",
+            "Encrypted sync record exceeds the 16 KiB limit.",
+        )
+    }
+
+    pub const fn quota_exceeded() -> Self {
+        Self::new(
+            413,
+            "sync_quota_exceeded",
+            "Sync group has reached its 10 MiB storage limit.",
+        )
+    }
+
+    pub const fn invalid_sync_payload() -> Self {
+        Self::new(
+            400,
+            "invalid_sync_payload",
+            "Sync request body is malformed or missing required fields.",
+        )
+    }
+
+    pub const fn pairing_expired() -> Self {
+        Self::new(
+            410,
+            "pairing_expired",
+            "Pairing code or grant is invalid, expired, or used up.",
+        )
+    }
+
+    pub const fn sync_not_configured() -> Self {
+        Self::new(
+            503,
+            "sync_not_configured",
+            "Encrypted sync database is not configured on this server yet.",
+        )
+    }
+
     pub const fn not_found() -> Self {
         Self::new(404, "not_found", "The requested resource was not found.")
     }

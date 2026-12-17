@@ -17,6 +17,7 @@ mod state;
 mod storage;
 mod storage_safety;
 mod styles;
+mod sync_client;
 mod tint;
 mod transfer;
 

@@ -44,7 +44,7 @@ impl CachePolicy {
                 stale_window_secs: LONG_STALE_WINDOW_SECS,
                 use_kv: true,
             },
-            ApiRoute::Health | ApiRoute::ResolveBatch { .. } => return None,
+            _ => return None,
         };
         if let Some(override_secs) = fresh_override_secs {
             policy.fresh_ttl_secs = override_secs.max(1);

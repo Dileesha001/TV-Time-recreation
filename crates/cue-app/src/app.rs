@@ -27,6 +27,7 @@ mod route_def {
     use crate::screens::search::SearchScreen as Search;
     use crate::screens::series_end::SeriesEndScreen as SeriesEnd;
     use crate::screens::stats::StatsScreen as Stats;
+    use crate::screens::sync::SyncScreen as Sync;
     use crate::screens::title::TitleDetailScreen as TitleDetail;
     use crate::screens::up_next::UpNextScreen as UpNext;
     use crate::screens::you::YouScreen as You;
@@ -61,6 +62,8 @@ mod route_def {
         About {},
         #[route("/import")]
         Import {},
+        #[route("/sync")]
+        Sync {},
         #[end_layout]
         #[route("/:..segments")]
         NotFound { segments: Vec<String> },

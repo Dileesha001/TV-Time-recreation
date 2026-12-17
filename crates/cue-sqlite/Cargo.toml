@@ -1,0 +1,16 @@
+[package]
+name = "cue-sqlite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+cue-core = { path = "../cue-core" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+futures-executor = { workspace = true }

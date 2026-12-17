@@ -65,8 +65,13 @@ pub fn AppShell() -> Element {
     let is_discover = matches!(current, Route::Discover {});
     let is_you = matches!(
         current,
-        Route::You {} | Route::Stats {} | Route::About {} | Route::Import {}
+        Route::You {} | Route::Stats {} | Route::About {} | Route::Import {} | Route::Sync {}
     );
+    let today_count = if settings.quiet_mode {
+        0
+    } else {
+        state.airing_today_count(local_today())
+    };
 
     rsx! {
         a { href: "#main-content", class: "cue-skip-link", "Skip to content" }
@@ -152,6 +157,9 @@ pub fn AppShell() -> Element {
                     class: "cue-nav-tab",
                     aria_current: if is_next { "page" } else { "" },
                     "Next"
+                    if today_count > 0 {
+                        span { class: "cue-nav-badge cue-num", "{today_count}" }
+                    }
                 }
                 Link {
                     to: Route::Library {},
