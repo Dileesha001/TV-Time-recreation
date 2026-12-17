@@ -81,6 +81,30 @@ impl ApiError {
         )
     }
 
+    pub const fn invalid_external_source() -> Self {
+        Self::new(
+            400,
+            "invalid_external_source",
+            "External source must be 'imdb_id' or 'tvdb_id'.",
+        )
+    }
+
+    pub const fn invalid_external_id() -> Self {
+        Self::new(
+            400,
+            "invalid_external_id",
+            "External ID must be a valid IMDb ('tt...') or positive TVDB integer ID.",
+        )
+    }
+
+    pub const fn invalid_batch_ids() -> Self {
+        Self::new(
+            400,
+            "invalid_batch_ids",
+            "Query parameter 'ids' must contain 1 to 10 comma-separated 'imdb:tt...' or 'tvdb:...' entries.",
+        )
+    }
+
     pub const fn origin_not_allowed() -> Self {
         Self::new(403, "origin_not_allowed", "Origin is not allowed.")
     }

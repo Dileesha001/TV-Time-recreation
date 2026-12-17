@@ -353,6 +353,38 @@ pub struct TmdbSeasonDetails {
     pub episodes: Vec<TmdbEpisode>,
 }
 
+/// Response from `GET /3/find/{external_id}`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct TmdbFindResponse {
+    #[serde(default, deserialize_with = "null_default")]
+    pub movie_results: Vec<TmdbMediaSummary>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub tv_results: Vec<TmdbMediaSummary>,
+}
+
+/// Single item returned in `GET /api/resolve?ids=...`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ExternalResolveItem {
+    pub query: String,
+    pub source: String,
+    pub external_id: String,
+    #[serde(default, deserialize_with = "null_default")]
+    pub movie_results: Vec<TmdbMediaSummary>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub tv_results: Vec<TmdbMediaSummary>,
+    #[serde(default)]
+    pub cached: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Batched resolution response returned by `GET /api/resolve`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct BatchResolveResponse {
+    #[serde(default, deserialize_with = "null_default")]
+    pub results: Vec<ExternalResolveItem>,
+}
+
 /// Response from `GET /3/configuration`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct TmdbConfiguration {

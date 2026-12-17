@@ -24,10 +24,11 @@ use crate::cache::{
 };
 use crate::error::{ApiError, map_upstream_status};
 use crate::routes::{
-    ApiRoute, DEFAULT_ALLOWED_ORIGINS, TitleKindParam, cache_key_url, is_allowed_origin,
-    kv_cache_key, parse_route, tmdb_url,
+    ApiRoute, DEFAULT_ALLOWED_ORIGINS, ExternalLookupParam, TitleKindParam, cache_key_url,
+    is_allowed_origin, kv_cache_key, parse_route, tmdb_url,
 };
 use crate::trim::{attach_omdb_rating, extract_imdb_id, trim_for_route};
+use cue_tmdb::{BatchResolveResponse, ExternalResolveItem, TmdbFindResponse};
 
 const DEFAULT_TMDB_BASE_URL: &str = "https://api.themoviedb.org/3";
 const STALE_CLIENT_MAX_AGE_SECS: u64 = 60;
@@ -239,6 +240,208 @@ async fn fetch_tmdb_trimmed(env: &Env, route: &ApiRoute) -> std::result::Result<
     Ok(trimmed)
 }
 
+async fn handle_resolve_batch(
+    lookups: &[ExternalLookupParam],
+    client_key: &str,
+    now_ms: u64,
+    abuse_cfg: AbuseConfig,
+    fresh_override: Option<u64>,
+    env: &Env,
+    ctx: &Context,
+) -> std::result::Result<Response, ApiError> {
+    let kv = env.kv("CACHE").ok();
+    let mut results: Vec<ExternalResolveItem> = Vec::with_capacity(lookups.len());
+    let mut cache_hits = 0usize;
+    let mut upstream_misses = 0usize;
+    let mut checked_client_miss_quota = false;
+
+    for lookup in lookups {
+        let find_route = lookup.as_find_route();
+        let policy =
+            CachePolicy::for_route(&find_route, fresh_override).ok_or_else(ApiError::internal)?;
+        let edge_key = cache_key_url(&find_route).ok_or_else(ApiError::internal)?;
+        let kv_key = kv_cache_key(&find_route);
+
+        let mut stale_entry: Option<CachedEntry> = None;
+        if let Some((entry, _source)) =
+            lookup_cache(&edge_key, kv_key.as_deref(), kv.as_ref(), &policy).await
+        {
+            match evaluate_freshness(&entry, now_ms, &policy) {
+                CacheFreshness::Fresh { .. } => {
+                    if let Ok(parsed) = serde_json::from_str::<TmdbFindResponse>(&entry.body) {
+                        cache_hits += 1;
+                        results.push(ExternalResolveItem {
+                            query: lookup.query_token(),
+                            source: lookup.source.as_str().to_string(),
+                            external_id: lookup.external_id.clone(),
+                            movie_results: parsed.movie_results,
+                            tv_results: parsed.tv_results,
+                            cached: true,
+                            error: None,
+                        });
+                        continue;
+                    }
+                }
+                CacheFreshness::Stale => {
+                    stale_entry = Some(entry);
+                }
+            }
+        }
+
+        if abuse_cfg.cache_only {
+            if let Some(stale) = stale_entry
+                && let Ok(parsed) = serde_json::from_str::<TmdbFindResponse>(&stale.body)
+            {
+                cache_hits += 1;
+                results.push(ExternalResolveItem {
+                    query: lookup.query_token(),
+                    source: lookup.source.as_str().to_string(),
+                    external_id: lookup.external_id.clone(),
+                    movie_results: parsed.movie_results,
+                    tv_results: parsed.tv_results,
+                    cached: true,
+                    error: None,
+                });
+                continue;
+            }
+            upstream_misses += 1;
+            results.push(ExternalResolveItem {
+                query: lookup.query_token(),
+                source: lookup.source.as_str().to_string(),
+                external_id: lookup.external_id.clone(),
+                movie_results: Vec::new(),
+                tv_results: Vec::new(),
+                cached: false,
+                error: Some("cache_only".to_string()),
+            });
+            continue;
+        }
+
+        let budget_check = limiter().lock().map(|mut guard| {
+            if !checked_client_miss_quota {
+                checked_client_miss_quota = true;
+                guard.check_upstream_miss(
+                    client_key,
+                    now_ms,
+                    abuse_cfg.miss_rate_limit_per_min,
+                    abuse_cfg.daily_upstream_cap,
+                )
+            } else {
+                guard.check_daily_upstream_budget(now_ms, abuse_cfg.daily_upstream_cap)
+            }
+        });
+
+        if let Ok(result) = budget_check {
+            match result {
+                Ok(budget) => {
+                    if budget.crossed_alert_threshold {
+                        console_error!(
+                            "Alert: daily TMDB upstream calls reached {} (80% cap threshold)",
+                            budget.daily_count
+                        );
+                    }
+                }
+                Err(UpstreamLimitReason::ClientRateLimited { retry_after_secs }) => {
+                    if cache_hits == 0 && results.is_empty() {
+                        return Err(ApiError::rate_limited(retry_after_secs));
+                    }
+                    upstream_misses += 1;
+                    results.push(ExternalResolveItem {
+                        query: lookup.query_token(),
+                        source: lookup.source.as_str().to_string(),
+                        external_id: lookup.external_id.clone(),
+                        movie_results: Vec::new(),
+                        tv_results: Vec::new(),
+                        cached: false,
+                        error: Some("rate_limited".to_string()),
+                    });
+                    continue;
+                }
+                Err(UpstreamLimitReason::DailyCapReached) => {
+                    if cache_hits == 0 && results.is_empty() {
+                        return Err(ApiError::budget_exhausted());
+                    }
+                    upstream_misses += 1;
+                    results.push(ExternalResolveItem {
+                        query: lookup.query_token(),
+                        source: lookup.source.as_str().to_string(),
+                        external_id: lookup.external_id.clone(),
+                        movie_results: Vec::new(),
+                        tv_results: Vec::new(),
+                        cached: false,
+                        error: Some("budget_exhausted".to_string()),
+                    });
+                    continue;
+                }
+            }
+        }
+
+        upstream_misses += 1;
+        match fetch_tmdb_trimmed(env, &find_route).await {
+            Ok(trimmed_json) => {
+                let parsed: TmdbFindResponse =
+                    serde_json::from_str(&trimmed_json).unwrap_or_default();
+                let entry = CachedEntry {
+                    stored_at_ms: now_ms,
+                    body: trimmed_json,
+                };
+                ctx.wait_until(store_cache(edge_key, kv_key, kv.clone(), policy, entry));
+                results.push(ExternalResolveItem {
+                    query: lookup.query_token(),
+                    source: lookup.source.as_str().to_string(),
+                    external_id: lookup.external_id.clone(),
+                    movie_results: parsed.movie_results,
+                    tv_results: parsed.tv_results,
+                    cached: false,
+                    error: None,
+                });
+            }
+            Err(api_err) => {
+                if api_err.is_stale_eligible()
+                    && let Some(stale) = stale_entry
+                    && let Ok(parsed) = serde_json::from_str::<TmdbFindResponse>(&stale.body)
+                {
+                    results.push(ExternalResolveItem {
+                        query: lookup.query_token(),
+                        source: lookup.source.as_str().to_string(),
+                        external_id: lookup.external_id.clone(),
+                        movie_results: parsed.movie_results,
+                        tv_results: parsed.tv_results,
+                        cached: true,
+                        error: None,
+                    });
+                    continue;
+                }
+                results.push(ExternalResolveItem {
+                    query: lookup.query_token(),
+                    source: lookup.source.as_str().to_string(),
+                    external_id: lookup.external_id.clone(),
+                    movie_results: Vec::new(),
+                    tv_results: Vec::new(),
+                    cached: false,
+                    error: Some(api_err.code.to_string()),
+                });
+            }
+        }
+    }
+
+    let cache_status = if upstream_misses == 0 {
+        "HIT-ALL"
+    } else if cache_hits > 0 {
+        "PARTIAL"
+    } else {
+        "MISS"
+    };
+    let payload = BatchResolveResponse { results };
+    let body = serde_json::to_vec(&payload).map_err(|_| ApiError::internal())?;
+    build_json_response(
+        body,
+        cache_status,
+        "public, max-age=3600, stale-while-revalidate=86400",
+        false,
+    )
+}
+
 async fn handle_request(
     req: Request,
     env: &Env,
@@ -270,6 +473,19 @@ async fn handle_request(
     }
 
     let fresh_override = read_fresh_override_secs(env);
+    if let ApiRoute::ResolveBatch { ref lookups } = route {
+        return handle_resolve_batch(
+            lookups,
+            &client_key,
+            now_ms,
+            abuse_cfg,
+            fresh_override,
+            env,
+            ctx,
+        )
+        .await;
+    }
+
     let policy = CachePolicy::for_route(&route, fresh_override).ok_or_else(ApiError::internal)?;
     let edge_key = cache_key_url(&route).ok_or_else(ApiError::internal)?;
     let kv_key = kv_cache_key(&route);

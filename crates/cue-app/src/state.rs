@@ -1510,7 +1510,8 @@ async fn resolve_tint(title: &Title) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn sleep_ms_browser(ms: i32) {
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub async fn sleep_ms_browser(ms: i32) {
     use wasm_bindgen::JsValue;
     use wasm_bindgen_futures::JsFuture;
 
@@ -1523,6 +1524,10 @@ async fn sleep_ms_browser(ms: i32) {
     });
     let _ = JsFuture::from(promise).await;
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(dead_code)]
+pub async fn sleep_ms_browser(_ms: i32) {}
 
 #[cfg(test)]
 mod tests {

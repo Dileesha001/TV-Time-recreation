@@ -53,6 +53,8 @@ function startMockTmdbServer() {
     "/movie/2001/watch/providers": readFixture("watch_providers.json"),
     "/tv/1001/season/1": readFixture("season_details.json"),
     "/trending/all/week": readFixture("trending.json"),
+    "/find/tt1234567": readFixture("find_external.json"),
+    "/find/81189": readFixture("find_external.json"),
   };
 
   const counts = new Map();
@@ -346,6 +348,14 @@ async function runSuite() {
             assert.equal(data.results.length, 2);
           },
         },
+        {
+          path: "/api/find/imdb_id/tt1234567",
+          mockPath: "/find/tt1234567",
+          check: (data) => {
+            assert.equal(data.tv_results.length, 1);
+            assert.equal(data.tv_results[0].id, 1001);
+          },
+        },
       ];
 
       for (const route of routesToTest) {
@@ -371,6 +381,25 @@ async function runSuite() {
           1,
           `Cache hit on ${route.path} should not call TMDB again`,
         );
+      }
+
+      // 3b. Batched /api/resolve shares cache with /api/find and fetches only uncached entries.
+      {
+        const batchRes = await getJson("/api/resolve?ids=imdb:tt1234567,tvdb:81189");
+        assert.equal(batchRes.status, 200);
+        assert.equal(batchRes.headers.get("X-Cue-Cache"), "PARTIAL");
+        assert.equal(batchRes.json.results.length, 2);
+        assert.equal(batchRes.json.results[0].cached, true);
+        assert.equal(batchRes.json.results[1].cached, false);
+        assert.equal(batchRes.json.results[1].tv_results[0].id, 1001);
+        assert.equal(mock.counts.get("/find/tt1234567"), 1);
+        assert.equal(mock.counts.get("/find/81189"), 1);
+
+        await sleep(250);
+        const batchCached = await getJson("/api/resolve?ids=imdb:tt1234567,tvdb:81189");
+        assert.equal(batchCached.status, 200);
+        assert.equal(batchCached.headers.get("X-Cue-Cache"), "HIT-ALL");
+        assert.equal(mock.counts.get("/find/81189"), 1);
       }
 
       // 3. Serve stale on TMDB upstream error after fresh TTL expires (CACHE_TTL_OVERRIDE_SECS=2).
@@ -408,6 +437,21 @@ async function runSuite() {
           path: "/api/season/1001/abc",
           status: 400,
           code: "invalid_season",
+        },
+        {
+          path: "/api/find/bogus/tt123",
+          status: 400,
+          code: "invalid_external_source",
+        },
+        {
+          path: "/api/find/tvdb_id/0",
+          status: 400,
+          code: "invalid_external_id",
+        },
+        {
+          path: "/api/resolve?ids=badtoken",
+          status: 400,
+          code: "invalid_batch_ids",
         },
         { path: "/api/unknown", status: 404, code: "not_found" },
       ];

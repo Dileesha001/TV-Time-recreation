@@ -1,0 +1,9 @@
+uuid,entity_type,s_id,series_name,episode_season_number,episode_number,is_followed,is_for_later,is_archived,created_at,payload
+tracking-stats,stats,,,,,,,,,,
+user-series-81189,series,81189,"Breaking Bad, Sample",,,true,false,false,2024-01-10T12:00:00Z,
+watch-episode-1,watch,81189,"Breaking Bad, Sample",1,1,true,false,false,1.7000001E+15,
+watch-episode-2,watch,81189,"Breaking Bad, Sample",1,2,true,false,false,2024-01-12T20:15:00Z,
+user-series-371572,series,3.71572E+05,Severance,,,false,true,false,2024-02-01T10:00:00Z,
+watch-episode-3,watch,,Ghost Signal,,,false,false,false,2024-02-05T10:00:00Z,map[series_id:999001 series_name:GhostSignal season:1 episode:1]
+watch-episode-4,watch,,Incomplete Row,1,,,false,false,2024-02-06T10:00:00Z,
+watch-movie-5,movie,,Arrival,,,false,false,false,2024-03-01T21:00:00Z,

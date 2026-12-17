@@ -29,7 +29,7 @@ impl CachePolicy {
                 stale_window_secs: SEARCH_STALE_WINDOW_SECS,
                 use_kv: false,
             },
-            ApiRoute::Title { .. } | ApiRoute::Providers { .. } => Self {
+            ApiRoute::Title { .. } | ApiRoute::Providers { .. } | ApiRoute::Find { .. } => Self {
                 fresh_ttl_secs: TITLE_FRESH_TTL_SECS,
                 stale_window_secs: LONG_STALE_WINDOW_SECS,
                 use_kv: true,
@@ -44,7 +44,7 @@ impl CachePolicy {
                 stale_window_secs: LONG_STALE_WINDOW_SECS,
                 use_kv: true,
             },
-            ApiRoute::Health => return None,
+            ApiRoute::Health | ApiRoute::ResolveBatch { .. } => return None,
         };
         if let Some(override_secs) = fresh_override_secs {
             policy.fresh_ttl_secs = override_secs.max(1);

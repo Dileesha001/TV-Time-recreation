@@ -297,19 +297,19 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
 
 ## Phase 5: Import, sync and notifications (weeks 14-17)
 
-- [ ] **5.1 Importer framework** `[AI]` L
+- [x] **5.1 Importer framework** `[AI]` L
   - Trait with `detect`, `parse`, and a dry-run that returns an **import report**: matched, unmatched, skipped, conflicts. Never overwrite existing data without an explicit choice.
   - Done when: a fake importer exercises every report state.
-- [ ] **5.2 TV Time importer** `[AI]` L (needs sample from 0.10)
+- [x] **5.2 TV Time importer** `[AI]` L (needs sample from 0.10)
   - Document the real file format in `docs/importers/tvtime.md`; parse watched episodes, dates and statuses; use an anonymised sample in tests.
   - Done when: a real export imports with a report of what could not be matched.
-- [ ] **5.3 Other importers** `[AI]` M
+- [x] **5.3 Other importers** `[AI]` M
   - Generic CSV (title, season, episode, date); Trakt export; Letterboxd CSV for movies. Verify each format against a real sample before coding.
   - Done when: each has a test with a sample file.
-- [ ] **5.4 ID resolution** `[AI]` M
+- [x] **5.4 ID resolution** `[AI]` M
   - Add an API route that finds titles by external ids (IMDb, TVDB) through TMDB, cached and batched; fall back to title plus year matching with a manual review list.
   - Done when: importing 500 titles stays within limits and takes minutes, not hours.
-- [ ] **5.5 Import UI** `[AI]` M
+- [x] **5.5 Import UI** `[AI]` M
   - Progress, pause and resume, downloadable failure report.
   - Done when: closing the tab mid-import and returning resumes correctly.
 - [ ] **5.6 Sync design** `[YOU]` M

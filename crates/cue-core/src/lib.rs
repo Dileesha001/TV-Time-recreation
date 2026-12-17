@@ -3,6 +3,7 @@
 
 pub mod calendar;
 pub mod export;
+pub mod importers;
 pub mod lists;
 pub mod model;
 pub mod progress;
@@ -22,6 +23,15 @@ pub use export::{
     ImportReport, export_from_store, export_store_to_csv, export_store_to_json, export_to_csv,
     export_to_json, import_csv_into_store, import_into_store, import_json_into_store, parse_csv,
     parse_export_json, preview_import,
+};
+pub use importers::{
+    ConflictPolicy, ExternalIdSource, ExternalIds, ExternalImportReport, ExternalLookupKey,
+    GenericCsvImporter, ImportConflict, ImportInput, ImportedTitleRecord, ImportedWatch, Importer,
+    ImporterError, LetterboxdImporter, MAX_RESOLVE_BATCH_SIZE, MatchSource, MatchedImportItem,
+    ParsedImportBatch, RESOLVE_BATCH_SPACING_MS, ResolvePlan, ResolvedTitleMatch, SkippedSourceRow,
+    TitleMatchOutcome, TraktImporter, TvTimeImporter, UnmatchedImportItem, apply_external_import,
+    builtin_importers, dry_run_import, evaluate_title_year_candidates, match_against_local_store,
+    normalize_title_for_match, parse_with_auto_detect, plan_resolution,
 };
 pub use lists::{
     CUE_LIST_FORMAT, CUE_LIST_VERSION, CustomListShare, add_title_to_list, create_custom_list,

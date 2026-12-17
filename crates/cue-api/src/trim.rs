@@ -1,9 +1,9 @@
 //! Trims raw TMDB v3 JSON payloads down to the `cue-tmdb` contract types.
 
 use cue_tmdb::{
-    TmdbCompany, TmdbCredits, TmdbMediaSummary, TmdbMovieDetails, TmdbSearchMultiResponse,
-    TmdbSeasonDetails, TmdbTrendingResponse, TmdbTvDetails, TmdbWatchProvider,
-    TmdbWatchProvidersResponse,
+    TmdbCompany, TmdbCredits, TmdbFindResponse, TmdbMediaSummary, TmdbMovieDetails,
+    TmdbSearchMultiResponse, TmdbSeasonDetails, TmdbTrendingResponse, TmdbTvDetails,
+    TmdbWatchProvider, TmdbWatchProvidersResponse,
 };
 
 use crate::error::ApiError;
@@ -189,6 +189,25 @@ pub fn trim_watch_providers_response(raw_json: &str) -> Result<String, ApiError>
     serde_json::to_string(&cleaned).map_err(|_| ApiError::internal())
 }
 
+/// Trims a TMDB `/3/find/{external_id}` response into a compact `cue_tmdb::TmdbFindResponse`.
+pub fn trim_find_response(raw_json: &str) -> Result<String, ApiError> {
+    let mut parsed: TmdbFindResponse =
+        serde_json::from_str(raw_json).map_err(|_| ApiError::upstream_invalid_json())?;
+    for item in &mut parsed.movie_results {
+        if item.media_type.is_none() {
+            item.media_type = Some("movie".to_string());
+        }
+    }
+    for item in &mut parsed.tv_results {
+        if item.media_type.is_none() {
+            item.media_type = Some("tv".to_string());
+        }
+    }
+    parsed.movie_results = trim_media_summaries(parsed.movie_results);
+    parsed.tv_results = trim_media_summaries(parsed.tv_results);
+    serde_json::to_string(&parsed).map_err(|_| ApiError::internal())
+}
+
 /// Trims a TMDB `/3/tv/{id}/season/{n}` response via `cue_tmdb::TmdbSeasonDetails`.
 pub fn trim_season_details(raw_json: &str) -> Result<String, ApiError> {
     let mut parsed: TmdbSeasonDetails =
@@ -224,8 +243,9 @@ pub fn trim_for_route(route: &ApiRoute, raw_json: &str) -> Result<String, ApiErr
         } => trim_movie_details(raw_json),
         ApiRoute::Providers { .. } => trim_watch_providers_response(raw_json),
         ApiRoute::Season { .. } => trim_season_details(raw_json),
+        ApiRoute::Find { .. } => trim_find_response(raw_json),
         ApiRoute::Trending => trim_trending_response(raw_json),
-        ApiRoute::Health => Err(ApiError::internal()),
+        ApiRoute::Health | ApiRoute::ResolveBatch { .. } => Err(ApiError::internal()),
     }
 }
 
