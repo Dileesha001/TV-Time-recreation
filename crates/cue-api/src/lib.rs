@@ -4,6 +4,7 @@ pub mod abuse;
 pub mod cache;
 pub mod error;
 pub mod routes;
+pub mod sync;
 pub mod trim;
 
 use std::sync::{Mutex, OnceLock};
@@ -88,8 +89,11 @@ fn attach_cors_headers(
         && is_allowed_origin(origin_value, allowed_origins)
     {
         headers.set("Access-Control-Allow-Origin", origin_value)?;
-        headers.set("Access-Control-Allow-Methods", "GET, OPTIONS")?;
-        headers.set("Access-Control-Allow-Headers", "Content-Type")?;
+        headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")?;
+        headers.set(
+            "Access-Control-Allow-Headers",
+            "Content-Type, Authorization",
+        )?;
         headers.set("Access-Control-Max-Age", "86400")?;
     }
     Ok(())
@@ -465,6 +469,10 @@ async fn handle_request(
     let method_str = req.method().to_string();
     let full_url = req.url().map_err(|_| ApiError::invalid_query())?;
     let route = parse_route(&method_str, full_url.as_str())?;
+
+    if route.is_sync() {
+        return sync::handle_sync_request(req, route, env, now_ms).await;
+    }
 
     if matches!(route, ApiRoute::Health) {
         let body =

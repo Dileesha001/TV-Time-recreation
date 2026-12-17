@@ -156,7 +156,14 @@ pub fn UpNextScreen() -> Element {
                         h1 { class: "cue-page-title", "Tonight" }
                         p { class: "cue-page-sub cue-num", "{today_subtitle}" }
                     }
-                    div { style: "display: flex; align-items: center; gap: 6px;",
+                    div { style: "display: flex; align-items: center; gap: 6px; flex-wrap: wrap;",
+                        if airing_today_count > 0 && !state.settings.read().quiet_mode {
+                            Link {
+                                to: Route::Calendar {},
+                                class: "cue-release-pill cue-num",
+                                "Airing today · {airing_today_count}"
+                            }
+                        }
                         Link { to: Route::Calendar {}, class: "cue-text-link", "Calendar" }
                         Link { to: Route::Search {}, class: "cue-text-link", "Search" }
                     }

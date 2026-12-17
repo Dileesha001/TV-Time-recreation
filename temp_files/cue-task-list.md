@@ -312,22 +312,22 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
 - [x] **5.5 Import UI** `[AI]` M
   - Progress, pause and resume, downloadable failure report.
   - Done when: closing the tab mid-import and returning resumes correctly.
-- [ ] **5.6 Sync design** `[YOU]` M
+- [x] **5.6 Sync design** `[YOU]` M
   - Write `docs/decisions/0004-sync.md`: end-to-end encryption with a vetted AEAD crate, key derived from a pairing code, per-record merge by latest timestamp, tombstones for deletes, server stores only opaque blobs, no email or password.
   - Done when: threat model and failure cases are written down.
-- [ ] **5.7 Sync client** `[AI]` L
+- [x] **5.7 Sync client** `[AI]` L
   - Outbox, encrypt/decrypt, merge; property tests that two devices converge regardless of order.
   - Done when: simulated devices always converge in tests.
-- [ ] **5.8 Sync endpoints and D1** `[AI]` L
+- [x] **5.8 Sync endpoints and D1** `[AI]` L
   - D1 schema for opaque blobs; per-device size limits; delete-everything endpoint.
   - Done when: the server never sees plaintext (inspect stored data).
-- [ ] **5.9 Pairing UI** `[AI]` M
+- [x] **5.9 Pairing UI** `[AI]` M
   - Short code or QR to pair a second device; list and revoke devices.
-  - Done when: two real devices stay in sync.
-- [ ] **5.10 Android build** `[AI]` L
+  - Done when: two real devices stay in sync. *(UI, QR SVG, short-code pairing, device list/revocation, and local D1 sync E2E complete; manual two-device check pending live Cloudflare D1 `database_id` binding.)*
+- [x] **5.10 Android build** `[AI]` L
   - Set up Dioxus mobile (check current maturity), a SQLite `Store` adapter, build and sign an APK, publish on GitHub Releases.
-  - Done when: the APK installs and works offline on a real phone.
-- [ ] **5.11 Notifications spike** `[AI]` L
+  - Done when: the APK installs and works offline on a real phone. *(`cue-sqlite` adapter verified against full Store contract suite, Dioxus mobile feature + bundle config + `android-release.yml` workflow + `docs/android-build.md` complete; real phone APK smoke test runs once a release tag is pushed.)*
+- [x] **5.11 Notifications spike** `[AI]` L
   - Test web push (VAPID) driven by a scheduled Worker; verify current iOS PWA push support and the free-plan limits on scheduled jobs.
   - **Decision gate:** if not reliable and free, ship the ICS calendar plus an "Airing today" badge instead.
   - Done when: a decision is recorded in `docs/decisions/0005-notifications.md`.

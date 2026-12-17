@@ -1,0 +1,91 @@
+name: Android Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-android:
+    name: Build & sign Android APK (Dioxus 0.7 mobile)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout (SHA-256 repo)
+        run: |
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Install Java 17 & Android SDK / NDK
+        uses: android-actions/setup-android@v3
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install NDK r26d
+        run: |
+          sdkmanager --install "ndk;26.3.11579264" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "${GITHUB_ENV}"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "${GITHUB_ENV}"
+
+      - name: Install Rust toolchain (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install dioxus-cli
+        run: |
+          curl -fsSL "https://github.com/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz" | tar -xz -C "${HOME}/.cargo/bin"
+          cargo binstall -y dioxus-cli@0.7.10
+
+      - name: Build Android release APK
+        working-directory: crates/cue-app
+        run: dx build --platform android --release --no-default-features --features mobile
+
+      - name: Sign APK (when keystore secret is configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          APK=$(find target/dx/cue-app -name "*.apk" | head -n 1)
+          test -n "$APK"
+          mkdir -p dist
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.jks
+            "${ANDROID_HOME}/build-tools/34.0.0/zipalign" -p -f 4 "$APK" dist/cue-aligned.apk
+            "${ANDROID_HOME}/build-tools/34.0.0/apksigner" sign \
+              --ks release.jks \
+              --ks-pass "pass:${KEYSTORE_PASS}" \
+              --ks-key-alias "${KEY_ALIAS:-cue}" \
+              --out dist/cue-android-arm64.apk \
+              dist/cue-aligned.apk
+            rm -f release.jks dist/cue-aligned.apk
+          else
+            cp "$APK" dist/cue-android-arm64-unsigned.apk
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cue-android-apk
+          path: dist/*.apk
+
+      - name: Attach APK to GitHub Release on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk

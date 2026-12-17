@@ -2,6 +2,11 @@
 name = "cue-app"
 default_platform = "web"
 
+[bundle]
+identifier = "dev.cue.app"
+publisher = "Cue"
+icon = ["public/icons/icon-512.png"]
+
 [web.app]
 title = "Cue"
 

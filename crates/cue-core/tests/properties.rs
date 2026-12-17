@@ -4,12 +4,14 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use cue_core::{
-    Episode, EpisodeKey, ImportMode, MemoryStore, RuntimeUnits, Settings, Store, ThemePreference,
-    Title, TitleId, TitleKind, TitleStatus, TitleUpNext, TrackedTitle, TrackingState,
-    WatchedEpisode, evaluate_title_up_next, export_from_store, export_store_to_csv,
-    export_store_to_json, has_aired, import_csv_into_store, import_json_into_store, mark_episode,
-    mark_movie, mark_season, mark_show, mark_up_to, rewatch_episode, undo_watch_change,
-    unmark_episode, unmark_movie, unmark_season, unmark_show,
+    Episode, EpisodeKey, ImportMode, MemoryStore, RuntimeUnits, Settings, Store, SyncState,
+    ThemePreference, Title, TitleId, TitleKind, TitleStatus, TitleUpNext, TrackedTitle,
+    TrackingState, WatchedEpisode, collect_store_payloads, create_sync_credentials, decrypt_record,
+    derive_record_key, diff_store_into_outbox, encrypt_record, evaluate_title_up_next,
+    export_from_store, export_store_to_csv, export_store_to_json, has_aired, import_csv_into_store,
+    import_json_into_store, mark_episode, mark_movie, mark_season, mark_show, mark_up_to,
+    merge_envelopes_into_store, rewatch_episode, undo_watch_change, unmark_episode, unmark_movie,
+    unmark_season, unmark_show,
 };
 use futures_executor::block_on;
 use proptest::prelude::*;
@@ -578,5 +580,259 @@ proptest! {
                 }
             }
         }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum SyncDeviceOp {
+    PutTracked {
+        id: TitleId,
+        state: TrackingState,
+        rating: Option<u8>,
+        ts_ms: i64,
+    },
+    DeleteTracked {
+        id: TitleId,
+        ts_ms: i64,
+    },
+    WatchEpisode {
+        title_id: TitleId,
+        season: u32,
+        number: u32,
+        ts_ms: i64,
+    },
+    UnwatchLatest {
+        title_id: TitleId,
+        ts_ms: i64,
+    },
+    SetSettings {
+        quiet_mode: bool,
+        region_idx: usize,
+        ts_ms: i64,
+    },
+}
+
+fn arb_sync_op() -> impl Strategy<Value = SyncDeviceOp> {
+    prop_oneof![
+        (
+            arb_title_id(),
+            arb_tracking_state(),
+            prop::option::of(1_u8..=5),
+            1_700_000_000_000_i64..1_800_000_000_000_i64
+        )
+            .prop_map(|(id, state, rating, ts_ms)| SyncDeviceOp::PutTracked {
+                id,
+                state,
+                rating,
+                ts_ms
+            }),
+        (arb_title_id(), 1_700_000_000_000_i64..1_800_000_000_000_i64)
+            .prop_map(|(id, ts_ms)| SyncDeviceOp::DeleteTracked { id, ts_ms }),
+        (
+            1_u64..=3,
+            1_u32..=2,
+            1_u32..=4,
+            1_700_000_000_000_i64..1_800_000_000_000_i64
+        )
+            .prop_map(
+                |(tmdb_id, season, number, ts_ms)| SyncDeviceOp::WatchEpisode {
+                    title_id: TitleId::tv(tmdb_id),
+                    season,
+                    number,
+                    ts_ms,
+                }
+            ),
+        (1_u64..=3, 1_700_000_000_000_i64..1_800_000_000_000_i64).prop_map(|(tmdb_id, ts_ms)| {
+            SyncDeviceOp::UnwatchLatest {
+                title_id: TitleId::tv(tmdb_id),
+                ts_ms,
+            }
+        }),
+        (
+            any::<bool>(),
+            0_usize..4,
+            1_700_000_000_000_i64..1_800_000_000_000_i64
+        )
+            .prop_map(
+                |(quiet_mode, region_idx, ts_ms)| SyncDeviceOp::SetSettings {
+                    quiet_mode,
+                    region_idx,
+                    ts_ms
+                }
+            ),
+    ]
+}
+
+async fn apply_sync_op(
+    store: &MemoryStore,
+    state: &mut SyncState,
+    device_id: &str,
+    op: &SyncDeviceOp,
+) {
+    match op {
+        SyncDeviceOp::PutTracked {
+            id,
+            state: st,
+            rating,
+            ts_ms,
+        } => {
+            let dt = DateTime::from_timestamp_millis(*ts_ms).unwrap();
+            store
+                .put_tracked_title(TrackedTitle {
+                    title_id: *id,
+                    state: *st,
+                    added_at: dt,
+                    rating: *rating,
+                    note: None,
+                })
+                .await
+                .unwrap();
+            let _ = diff_store_into_outbox(store, state, device_id, *ts_ms)
+                .await
+                .unwrap();
+        }
+        SyncDeviceOp::DeleteTracked { id, ts_ms } => {
+            let _ = store.delete_tracked_title(*id).await.unwrap();
+            let _ = diff_store_into_outbox(store, state, device_id, *ts_ms)
+                .await
+                .unwrap();
+        }
+        SyncDeviceOp::WatchEpisode {
+            title_id,
+            season,
+            number,
+            ts_ms,
+        } => {
+            let dt = DateTime::from_timestamp_millis((*ts_ms / 1_000) * 1_000).unwrap();
+            let _ = mark_episode(
+                store,
+                EpisodeKey {
+                    title_id: *title_id,
+                    season: *season,
+                    number: *number,
+                },
+                dt,
+            )
+            .await
+            .unwrap();
+            let _ = diff_store_into_outbox(store, state, device_id, *ts_ms)
+                .await
+                .unwrap();
+        }
+        SyncDeviceOp::UnwatchLatest { title_id, ts_ms } => {
+            let watched = store.list_watched_episodes(Some(*title_id)).await.unwrap();
+            if let Some(first) = watched.first() {
+                let key = EpisodeKey {
+                    title_id: first.title_id,
+                    season: first.season,
+                    number: first.number,
+                };
+                let _ = store
+                    .delete_watched_episode(key, first.watched_at)
+                    .await
+                    .unwrap();
+                let _ = diff_store_into_outbox(store, state, device_id, *ts_ms)
+                    .await
+                    .unwrap();
+            }
+        }
+        SyncDeviceOp::SetSettings {
+            quiet_mode,
+            region_idx,
+            ts_ms,
+        } => {
+            let regions = ["US", "GB", "CA", "JP"];
+            let mut s = store.get_settings().await.unwrap();
+            s.quiet_mode = *quiet_mode;
+            s.region = regions[*region_idx % regions.len()].to_string();
+            store.put_settings(s).await.unwrap();
+            let _ = diff_store_into_outbox(store, state, device_id, *ts_ms)
+                .await
+                .unwrap();
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn prop_two_simulated_devices_always_converge_regardless_of_order(
+        ops_a in prop::collection::vec(arb_sync_op(), 1..15),
+        ops_b in prop::collection::vec(arb_sync_op(), 1..15),
+        shuffle_seed_a in prop::collection::vec(any::<usize>(), 1..30),
+        shuffle_seed_b in prop::collection::vec(any::<usize>(), 1..30),
+    ) {
+        block_on(async {
+            let creds = create_sync_credentials("Device A").unwrap();
+            let key = derive_record_key(&creds.group_root_secret_b64, &creds.sync_id).unwrap();
+
+            let store_a = MemoryStore::new();
+            let store_b = MemoryStore::new();
+            let mut state_a = SyncState::default();
+            let mut state_b = SyncState::default();
+
+            for op in &ops_a {
+                apply_sync_op(&store_a, &mut state_a, "device_a", op).await;
+            }
+            for op in &ops_b {
+                apply_sync_op(&store_b, &mut state_b, "device_b", op).await;
+            }
+
+            // Encrypt every pending record on the wire as an untrusted relay would receive it.
+            let mut wire_from_a: Vec<_> = state_a
+                .outbox
+                .take_batch(500)
+                .into_iter()
+                .map(|env| encrypt_record(&creds.sync_id, &key, &env).unwrap())
+                .collect();
+            let mut wire_from_b: Vec<_> = state_b
+                .outbox
+                .take_batch(500)
+                .into_iter()
+                .map(|env| encrypt_record(&creds.sync_id, &key, &env).unwrap())
+                .collect();
+
+            // Deterministically permute and duplicate delivery orders independently for A and B.
+            for (idx, &swap_raw) in shuffle_seed_a.iter().enumerate() {
+                if !wire_from_a.is_empty() {
+                    let i = idx % wire_from_a.len();
+                    let j = swap_raw % wire_from_a.len();
+                    wire_from_a.swap(i, j);
+                }
+            }
+            for (idx, &swap_raw) in shuffle_seed_b.iter().enumerate() {
+                if !wire_from_b.is_empty() {
+                    let i = idx % wire_from_b.len();
+                    let j = swap_raw % wire_from_b.len();
+                    wire_from_b.swap(i, j);
+                }
+            }
+
+            let dec_b_for_a: Vec<_> = wire_from_b
+                .iter()
+                .map(|enc| decrypt_record(&creds.sync_id, &key, enc).unwrap())
+                .collect();
+            let mut dec_a_for_b: Vec<_> = wire_from_a
+                .iter()
+                .map(|enc| decrypt_record(&creds.sync_id, &key, enc).unwrap())
+                .collect();
+            // Duplicate delivery must remain idempotent.
+            if let Some(first) = dec_a_for_b.first().cloned() {
+                dec_a_for_b.push(first);
+            }
+
+            merge_envelopes_into_store(&store_a, &mut state_a, &dec_b_for_a)
+                .await
+                .unwrap();
+            merge_envelopes_into_store(&store_b, &mut state_b, &dec_a_for_b)
+                .await
+                .unwrap();
+
+            let final_a = collect_store_payloads(&store_a).await.unwrap();
+            let final_b = collect_store_payloads(&store_b).await.unwrap();
+            prop_assert_eq!(final_a, final_b);
+            Ok(())
+        })?;
     }
 }

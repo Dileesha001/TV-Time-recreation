@@ -100,6 +100,38 @@ pub enum ApiRoute {
         lookups: Vec<ExternalLookupParam>,
     },
     Trending,
+    SyncCreateGroup,
+    SyncDeleteGroup,
+    SyncPush,
+    SyncPull {
+        since: u64,
+        limit: u32,
+    },
+    SyncListDevices,
+    SyncRevokeDevice,
+    SyncPairGrant,
+    SyncPairCreate,
+    SyncPairFetch,
+    SyncPairComplete,
+}
+
+impl ApiRoute {
+    /// Returns `true` for account-free E2EE sync routes backed by D1.
+    pub const fn is_sync(&self) -> bool {
+        matches!(
+            self,
+            Self::SyncCreateGroup
+                | Self::SyncDeleteGroup
+                | Self::SyncPush
+                | Self::SyncPull { .. }
+                | Self::SyncListDevices
+                | Self::SyncRevokeDevice
+                | Self::SyncPairGrant
+                | Self::SyncPairCreate
+                | Self::SyncPairFetch
+                | Self::SyncPairComplete
+        )
+    }
 }
 
 /// Parses and validates an incoming HTTP method and full request URL.
@@ -107,58 +139,112 @@ pub fn parse_route(method: &str, full_url: &str) -> Result<ApiRoute, ApiError> {
     if full_url.len() > MAX_URL_LEN {
         return Err(ApiError::request_too_large());
     }
-    if method != "GET" {
-        return Err(ApiError::method_not_allowed());
-    }
 
     let url = Url::parse(full_url).map_err(|_| ApiError::invalid_query())?;
     let segments: Vec<&str> = url.path().split('/').collect();
 
     match segments.as_slice() {
-        ["", "api", "health"] => Ok(ApiRoute::Health),
-        ["", "api", "search"] => {
-            let raw_q = url
+        ["", "api", "sync", "group"] => match method {
+            "POST" => Ok(ApiRoute::SyncCreateGroup),
+            "DELETE" => Ok(ApiRoute::SyncDeleteGroup),
+            _ => Err(ApiError::method_not_allowed()),
+        },
+        ["", "api", "sync", "push"] => match method {
+            "POST" => Ok(ApiRoute::SyncPush),
+            _ => Err(ApiError::method_not_allowed()),
+        },
+        ["", "api", "sync", "pull"] => {
+            if method != "GET" {
+                return Err(ApiError::method_not_allowed());
+            }
+            let since = url
                 .query_pairs()
-                .find(|(key, _)| key == "q")
-                .map(|(_, val)| val.into_owned())
-                .unwrap_or_default();
-            let query = normalize_query(&raw_q)?;
-            Ok(ApiRoute::Search { query })
-        }
-        ["", "api", "title", kind_str, id_str] => {
-            let kind = parse_kind(kind_str)?;
-            let id = parse_tmdb_id(id_str)?;
-            Ok(ApiRoute::Title { kind, id })
-        }
-        ["", "api", "providers", kind_str, id_str] => {
-            let kind = parse_kind(kind_str)?;
-            let id = parse_tmdb_id(id_str)?;
-            Ok(ApiRoute::Providers { kind, id })
-        }
-        ["", "api", "season", id_str, season_str] => {
-            let id = parse_tmdb_id(id_str)?;
-            let season = parse_season_number(season_str)?;
-            Ok(ApiRoute::Season { id, season })
-        }
-        ["", "api", "find", source_str, ext_id_str] => {
-            let source = parse_external_source(source_str)?;
-            let external_id = parse_external_id(source, ext_id_str)?;
-            Ok(ApiRoute::Find {
-                source,
-                external_id,
-            })
-        }
-        ["", "api", "resolve"] => {
-            let raw_ids = url
+                .find(|(k, _)| k == "since")
+                .and_then(|(_, v)| v.parse::<u64>().ok())
+                .unwrap_or(0);
+            let limit = url
                 .query_pairs()
-                .find(|(key, _)| key == "ids")
-                .map(|(_, val)| val.into_owned())
-                .unwrap_or_default();
-            let lookups = parse_resolve_ids(&raw_ids)?;
-            Ok(ApiRoute::ResolveBatch { lookups })
+                .find(|(k, _)| k == "limit")
+                .and_then(|(_, v)| v.parse::<u32>().ok())
+                .unwrap_or(200)
+                .clamp(1, 200);
+            Ok(ApiRoute::SyncPull { since, limit })
         }
-        ["", "api", "trending"] => Ok(ApiRoute::Trending),
-        _ => Err(ApiError::not_found()),
+        ["", "api", "sync", "devices"] => match method {
+            "GET" => Ok(ApiRoute::SyncListDevices),
+            _ => Err(ApiError::method_not_allowed()),
+        },
+        ["", "api", "sync", "devices", "revoke"] => match method {
+            "POST" => Ok(ApiRoute::SyncRevokeDevice),
+            _ => Err(ApiError::method_not_allowed()),
+        },
+        ["", "api", "sync", "pair", "grant"] => match method {
+            "POST" => Ok(ApiRoute::SyncPairGrant),
+            _ => Err(ApiError::method_not_allowed()),
+        },
+        ["", "api", "sync", "pair", "create"] => match method {
+            "POST" => Ok(ApiRoute::SyncPairCreate),
+            _ => Err(ApiError::method_not_allowed()),
+        },
+        ["", "api", "sync", "pair", "fetch"] => match method {
+            "POST" => Ok(ApiRoute::SyncPairFetch),
+            _ => Err(ApiError::method_not_allowed()),
+        },
+        ["", "api", "sync", "pair", "complete"] => match method {
+            "POST" => Ok(ApiRoute::SyncPairComplete),
+            _ => Err(ApiError::method_not_allowed()),
+        },
+        _ => {
+            if method != "GET" {
+                return Err(ApiError::method_not_allowed());
+            }
+            match segments.as_slice() {
+                ["", "api", "health"] => Ok(ApiRoute::Health),
+                ["", "api", "search"] => {
+                    let raw_q = url
+                        .query_pairs()
+                        .find(|(key, _)| key == "q")
+                        .map(|(_, val)| val.into_owned())
+                        .unwrap_or_default();
+                    let query = normalize_query(&raw_q)?;
+                    Ok(ApiRoute::Search { query })
+                }
+                ["", "api", "title", kind_str, id_str] => {
+                    let kind = parse_kind(kind_str)?;
+                    let id = parse_tmdb_id(id_str)?;
+                    Ok(ApiRoute::Title { kind, id })
+                }
+                ["", "api", "providers", kind_str, id_str] => {
+                    let kind = parse_kind(kind_str)?;
+                    let id = parse_tmdb_id(id_str)?;
+                    Ok(ApiRoute::Providers { kind, id })
+                }
+                ["", "api", "season", id_str, season_str] => {
+                    let id = parse_tmdb_id(id_str)?;
+                    let season = parse_season_number(season_str)?;
+                    Ok(ApiRoute::Season { id, season })
+                }
+                ["", "api", "find", source_str, ext_id_str] => {
+                    let source = parse_external_source(source_str)?;
+                    let external_id = parse_external_id(source, ext_id_str)?;
+                    Ok(ApiRoute::Find {
+                        source,
+                        external_id,
+                    })
+                }
+                ["", "api", "resolve"] => {
+                    let raw_ids = url
+                        .query_pairs()
+                        .find(|(key, _)| key == "ids")
+                        .map(|(_, val)| val.into_owned())
+                        .unwrap_or_default();
+                    let lookups = parse_resolve_ids(&raw_ids)?;
+                    Ok(ApiRoute::ResolveBatch { lookups })
+                }
+                ["", "api", "trending"] => Ok(ApiRoute::Trending),
+                _ => Err(ApiError::not_found()),
+            }
+        }
     }
 }
 
@@ -326,7 +412,18 @@ pub fn tmdb_url(base_url: &str, route: &ApiRoute) -> Result<Url, ApiError> {
             &[("language", "en-US")],
         )
         .map_err(|_| ApiError::internal()),
-        ApiRoute::Health | ApiRoute::ResolveBatch { .. } => Err(ApiError::internal()),
+        ApiRoute::Health
+        | ApiRoute::ResolveBatch { .. }
+        | ApiRoute::SyncCreateGroup
+        | ApiRoute::SyncDeleteGroup
+        | ApiRoute::SyncPush
+        | ApiRoute::SyncPull { .. }
+        | ApiRoute::SyncListDevices
+        | ApiRoute::SyncRevokeDevice
+        | ApiRoute::SyncPairGrant
+        | ApiRoute::SyncPairCreate
+        | ApiRoute::SyncPairFetch
+        | ApiRoute::SyncPairComplete => Err(ApiError::internal()),
     }
 }
 
@@ -358,7 +455,18 @@ pub fn cache_key_url(route: &ApiRoute) -> Option<String> {
             source.as_str()
         )),
         ApiRoute::Trending => Some("https://cue-api.cache/v2/trending/week".to_string()),
-        ApiRoute::Health | ApiRoute::ResolveBatch { .. } => None,
+        ApiRoute::Health
+        | ApiRoute::ResolveBatch { .. }
+        | ApiRoute::SyncCreateGroup
+        | ApiRoute::SyncDeleteGroup
+        | ApiRoute::SyncPush
+        | ApiRoute::SyncPull { .. }
+        | ApiRoute::SyncListDevices
+        | ApiRoute::SyncRevokeDevice
+        | ApiRoute::SyncPairGrant
+        | ApiRoute::SyncPairCreate
+        | ApiRoute::SyncPairFetch
+        | ApiRoute::SyncPairComplete => None,
     }
 }
 
@@ -376,7 +484,19 @@ pub fn kv_cache_key(route: &ApiRoute) -> Option<String> {
             external_id,
         } => Some(format!("find:v1:{}:{external_id}", source.as_str())),
         ApiRoute::Trending => Some("trending:v2:week".to_string()),
-        ApiRoute::Health | ApiRoute::Search { .. } | ApiRoute::ResolveBatch { .. } => None,
+        ApiRoute::Health
+        | ApiRoute::Search { .. }
+        | ApiRoute::ResolveBatch { .. }
+        | ApiRoute::SyncCreateGroup
+        | ApiRoute::SyncDeleteGroup
+        | ApiRoute::SyncPush
+        | ApiRoute::SyncPull { .. }
+        | ApiRoute::SyncListDevices
+        | ApiRoute::SyncRevokeDevice
+        | ApiRoute::SyncPairGrant
+        | ApiRoute::SyncPairCreate
+        | ApiRoute::SyncPairFetch
+        | ApiRoute::SyncPairComplete => None,
     }
 }
 

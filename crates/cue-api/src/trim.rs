@@ -245,7 +245,7 @@ pub fn trim_for_route(route: &ApiRoute, raw_json: &str) -> Result<String, ApiErr
         ApiRoute::Season { .. } => trim_season_details(raw_json),
         ApiRoute::Find { .. } => trim_find_response(raw_json),
         ApiRoute::Trending => trim_trending_response(raw_json),
-        ApiRoute::Health | ApiRoute::ResolveBatch { .. } => Err(ApiError::internal()),
+        _ => Err(ApiError::internal()),
     }
 }
 

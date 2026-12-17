@@ -148,7 +148,7 @@ async function killProcessTree(child) {
   }
 }
 
-async function startWranglerDev({ mockPort, persistDir, extraVars = {} }) {
+async function startWranglerDev({ mockPort, persistDir, extraVars = {}, configPath = null }) {
   const port = await getFreePort();
   const inspectorPort = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -164,8 +164,11 @@ async function startWranglerDev({ mockPort, persistDir, extraVars = {} }) {
     ...extraVars,
   };
 
-  const wranglerArgs = [
-    "dev",
+  const wranglerArgs = ["dev"];
+  if (configPath) {
+    wranglerArgs.push("-c", configPath);
+  }
+  wranglerArgs.push(
     "--ip",
     "127.0.0.1",
     "--port",
@@ -178,7 +181,7 @@ async function startWranglerDev({ mockPort, persistDir, extraVars = {} }) {
     "http",
     "--log-level",
     "warn",
-  ];
+  );
   for (const [k, v] of Object.entries(vars)) {
     wranglerArgs.push("--var", `${k}:${v}`);
   }
@@ -572,6 +575,169 @@ async function runSuite() {
       );
     } finally {
       await worker2.stop();
+    }
+
+    // Pass 3: Account-free E2EE sync endpoints with local D1 + raw persistence inspection.
+    const persist3 = path.join(tempRoot, "persist-3");
+    const syncConfigPath = path.join(tempRoot, "wrangler.sync.toml");
+    const shimPath = path.join(API_CRATE_DIR, "build/worker/shim.mjs").replaceAll("\\", "/");
+    fs.writeFileSync(
+      syncConfigPath,
+      [
+        'name = "cue-api"',
+        `main = "${shimPath}"`,
+        'compatibility_date = "2026-11-27"',
+        "",
+        "[[d1_databases]]",
+        'binding = "SYNC_DB"',
+        'database_name = "cue-sync-e2e"',
+        'database_id = "00000000-0000-0000-0000-000000000001"',
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const worker3 = await startWranglerDev({
+      mockPort: mock.port,
+      persistDir: persist3,
+      configPath: syncConfigPath,
+    });
+
+    try {
+      const apiJson = async (urlPath, method, body, bearer) => {
+        const headers = { Origin: ALLOWED_ORIGIN };
+        if (body !== undefined) headers["Content-Type"] = "application/json";
+        if (bearer) headers.Authorization = `Bearer ${bearer}`;
+        const resp = await fetch(`${worker3.baseUrl}${urlPath}`, {
+          method,
+          headers,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+        return { status: resp.status, json: await resp.json() };
+      };
+
+      const syncId = "grp_0123456789abcdef";
+      const authA = "dev_aaaa.tok_aaaaaaaaaaaaaaaaaaaa";
+      const authB = "dev_bbbb.tok_bbbbbbbbbbbbbbbbbbbb";
+
+      const created = await apiJson("/api/sync/group", "POST", {
+        sync_id: syncId,
+        device_id: "dev_aaaa",
+        device_token: "tok_aaaaaaaaaaaaaaaaaaaa",
+      });
+      assert.equal(created.status, 201);
+
+      const opaqueBlob = Buffer.alloc(64, 0xab).toString("base64");
+      const pushed = await apiJson(
+        "/api/sync/push",
+        "POST",
+        {
+          records: [
+            {
+              record_id: "tracked:tv:95396",
+              updated_at_ms: 1750000000000,
+              device_id: "dev_aaaa",
+              deleted: false,
+              nonce_blob_b64: opaqueBlob,
+            },
+          ],
+        },
+        authA,
+      );
+      assert.equal(pushed.status, 200);
+      assert.equal(pushed.json.accepted, 1);
+      assert.equal(pushed.json.next_seq, 1);
+
+      const oversizedBlob = Buffer.alloc(16 * 1024 + 1, 0xcd).toString("base64");
+      const tooLarge = await apiJson(
+        "/api/sync/push",
+        "POST",
+        {
+          records: [
+            {
+              record_id: "tracked:tv:999",
+              updated_at_ms: 1750000000100,
+              device_id: "dev_aaaa",
+              deleted: false,
+              nonce_blob_b64: oversizedBlob,
+            },
+          ],
+        },
+        authA,
+      );
+      assert.equal(tooLarge.status, 413);
+      assertErrorShape(tooLarge.json, "payload_too_large");
+
+      const grant = await apiJson(
+        "/api/sync/pair/grant",
+        "POST",
+        { grant_id: "grant_1", bootstrap_token: "boot_tok_1" },
+        authA,
+      );
+      assert.equal(grant.status, 201);
+
+      const paired = await apiJson("/api/sync/pair/complete", "POST", {
+        sync_id: syncId,
+        grant_id: "grant_1",
+        bootstrap_token: "boot_tok_1",
+        device_id: "dev_bbbb",
+        device_token: "tok_bbbbbbbbbbbbbbbbbbbb",
+      });
+      assert.equal(paired.status, 201);
+
+      // Reusing single-use pairing grant must fail cleanly.
+      const reuse = await apiJson("/api/sync/pair/complete", "POST", {
+        sync_id: syncId,
+        grant_id: "grant_1",
+        bootstrap_token: "boot_tok_1",
+        device_id: "dev_cccc",
+        device_token: "tok_cccccccccccccccccccc",
+      });
+      assert.equal(reuse.status, 410);
+      assertErrorShape(reuse.json, "pairing_expired");
+
+      const pulled = await apiJson("/api/sync/pull?since=0&limit=200", "GET", undefined, authB);
+      assert.equal(pulled.status, 200);
+      assert.equal(pulled.json.records.length, 1);
+      assert.equal(pulled.json.records[0].nonce_blob_b64, opaqueBlob);
+
+      // Inspect raw persisted SQLite D1 files on disk: opaque ciphertext is stored, zero tokens or plaintext.
+      const collectStrings = (dir) => {
+        let chunks = [];
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) chunks = chunks.concat(collectStrings(full));
+          else chunks.push(fs.readFileSync(full));
+        }
+        return chunks;
+      };
+      const allDbBuf = Buffer.concat(collectStrings(persist3));
+      assert.ok(allDbBuf.includes("tracked:tv:95396"), "Expected synced record row in local D1 store");
+      assert.ok(!allDbBuf.includes("tok_aaaaaaaaaaaaaaaaaaaa"), "Raw bearer token must never be stored in D1");
+
+      const devices = await apiJson("/api/sync/devices", "GET", undefined, authA);
+      assert.equal(devices.status, 200);
+      assert.equal(devices.json.devices.length, 2);
+
+      const revoked = await apiJson(
+        "/api/sync/devices/revoke",
+        "POST",
+        { device_id: "dev_bbbb" },
+        authA,
+      );
+      assert.equal(revoked.status, 200);
+
+      const pulledAfterRevoke = await apiJson("/api/sync/pull?since=0", "GET", undefined, authB);
+      assert.equal(pulledAfterRevoke.status, 401);
+      assertErrorShape(pulledAfterRevoke.json, "unauthorized");
+
+      const deleted = await apiJson("/api/sync/group", "DELETE", undefined, authA);
+      assert.equal(deleted.status, 200);
+
+      const afterDelete = await apiJson("/api/sync/pull?since=0", "GET", undefined, authA);
+      assert.equal(afterDelete.status, 401);
+    } finally {
+      await worker3.stop();
     }
 
     console.log("All cue-api wrangler dev E2E tests passed.");

@@ -5,6 +5,7 @@ members = [
     "crates/cue-tmdb",
     "crates/cue-app",
     "crates/cue-api",
+    "crates/cue-sqlite",
 ]
 
 [workspace.package]
@@ -14,11 +15,17 @@ license = "MIT"
 repository = "https://github.com/Dileesha001/TV-Time-recreation"
 
 [workspace.dependencies]
+argon2 = "0.5"
+base64 = "0.22"
+chacha20poly1305 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["serde", "alloc"] }
 futures-executor = "0.3"
+getrandom = { version = "0.2", features = ["js"] }
+hkdf = "0.12"
 proptest = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 
 [profile.release]
 opt-level = "z"

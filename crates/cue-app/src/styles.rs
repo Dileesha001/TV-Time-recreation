@@ -826,6 +826,22 @@ p {{
     border-top-color: var(--accent);
 }}
 
+.cue-nav-badge {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+}}
+
 /* Episode detail page */
 .cue-ep-hero {{
     margin: -18px -16px 18px;

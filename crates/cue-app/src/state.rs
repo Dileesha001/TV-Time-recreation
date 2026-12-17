@@ -10,9 +10,9 @@ use cue_core::{
     CustomList, Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, RefreshConfig, SeasonFeedback,
     SeasonKey, Settings, Store, StoreResult, ThemePreference, Title, TitleId, TitleKind,
     TrackedTitle, TrackingState, WatchChangeSet, WatchedEpisode, add_title_to_list,
-    create_custom_list, has_aired, mark_movie, mark_season, mark_show, mark_up_to, move_list_item,
-    plan_watching_refresh, remove_title_from_list, rename_custom_list, rewatch_episode,
-    undo_watch_change, unmark_episode, unmark_movie,
+    create_custom_list, has_aired, is_airing_today, mark_movie, mark_season, mark_show, mark_up_to,
+    move_list_item, plan_watching_refresh, remove_title_from_list, rename_custom_list,
+    rewatch_episode, undo_watch_change, unmark_episode, unmark_movie,
 };
 use cue_tmdb::{
     TmdbMediaSummary, map_episode, map_movie_details, map_season_episodes, map_tv_details,
@@ -238,6 +238,42 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Counts unwatched non-special episodes and unreleased/releasing Watching titles airing today.
+    pub fn airing_today_count(&self, today: NaiveDate) -> usize {
+        let titles = self.titles.read();
+        let tracked = self.tracked.read();
+        let episodes = self.episodes.read();
+        let watched = self.watched.read();
+        let mut count = 0usize;
+
+        for (id, item) in tracked.iter() {
+            if item.state != TrackingState::Watching {
+                continue;
+            }
+            let Some(title) = titles.get(id) else {
+                continue;
+            };
+            if title.kind == TitleKind::Tv {
+                let eps = episodes.get(id).map(Vec::as_slice).unwrap_or(&[]);
+                for ep in eps {
+                    if !ep.is_special()
+                        && is_airing_today(ep.air_date, today)
+                        && !watched.iter().any(|w| {
+                            w.title_id == *id && w.season == ep.season && w.number == ep.number
+                        })
+                    {
+                        count += 1;
+                    }
+                }
+            } else if is_airing_today(title.first_air_date, today)
+                && !watched.iter().any(|w| w.title_id == *id)
+            {
+                count += 1;
+            }
+        }
+        count
+    }
+
     pub fn use_init() -> Self {
         let store = use_signal(AppStore::memory);
         let initialized = use_signal(|| false);

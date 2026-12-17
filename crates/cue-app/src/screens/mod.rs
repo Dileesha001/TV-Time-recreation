@@ -10,6 +10,7 @@ pub mod lists;
 pub mod search;
 pub mod series_end;
 pub mod stats;
+pub mod sync;
 pub mod title;
 pub mod up_next;
 pub mod you;
