@@ -24,17 +24,20 @@ jobs:
           git fetch --depth=1 origin "${{ github.ref }}"
           git checkout --detach FETCH_HEAD
 
-      - name: Install Java 17 & Android SDK / NDK
-        uses: android-actions/setup-android@v3
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install NDK r26d
+      - name: Install Android SDK & NDK r26d
         run: |
-          sdkmanager --install "ndk;26.3.11579264" "platforms;android-34" "build-tools;34.0.0"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
+          echo "ANDROID_HOME=${ANDROID_HOME}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "${GITHUB_ENV}"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "${GITHUB_ENV}"
           echo "NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "${GITHUB_ENV}"
 
@@ -53,7 +56,7 @@ jobs:
 
       - name: Build Android release APK
         working-directory: crates/cue-app
-        run: dx build --platform android --release --no-default-features --features mobile
+        run: dx bundle --android --release --package-types apk --no-default-features --features mobile
 
       - name: Sign APK (when keystore secret is configured)
         env:
@@ -61,7 +64,7 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          APK=$(find target/dx/cue-app -name "*.apk" | head -n 1)
+          APK=$(find target/dx crates/cue-app/target/dx -name "*.apk" 2>/dev/null | head -n 1)
           test -n "$APK"
           mkdir -p dist
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ]; then
