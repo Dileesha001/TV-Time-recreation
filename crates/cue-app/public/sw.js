@@ -119,11 +119,15 @@ async function handleShellAsset(request) {
   if (cached) {
     return cached;
   }
-  const resp = await fetch(request);
-  if (resp && resp.ok) {
-    cache.put(normalizedPath, resp.clone()).catch(() => {});
+  try {
+    const resp = await fetch(request);
+    if (resp && resp.ok) {
+      cache.put(normalizedPath, resp.clone()).catch(() => {});
+    }
+    return resp;
+  } catch {
+    return Response.error();
   }
-  return resp;
 }
 
 async function handleApiRequest(request, event) {
@@ -233,7 +237,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.origin === API_ORIGIN && url.pathname.startsWith("/api/")) {
+  if (
+    url.origin === API_ORIGIN &&
+    url.pathname.startsWith("/api/") &&
+    !url.pathname.startsWith("/api/sync/")
+  ) {
     event.respondWith(handleApiRequest(request, event));
     return;
   }

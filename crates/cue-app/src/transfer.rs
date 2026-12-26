@@ -49,7 +49,17 @@ pub fn trigger_download(filename: &str, mime: &str, content: &str) -> Result<(),
         } else {
             anchor.click();
         }
-        let _ = Url::revoke_object_url(&object_url);
+        // Defer revocation briefly so Safari/iOS/Firefox finish starting the download.
+        let url_to_revoke = object_url.clone();
+        let revoke_cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+            let _ = Url::revoke_object_url(&url_to_revoke);
+        });
+        if window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(revoke_cb.unchecked_ref(), 1500)
+            .is_err()
+        {
+            let _ = Url::revoke_object_url(&object_url);
+        }
         Ok(())
     }
 
