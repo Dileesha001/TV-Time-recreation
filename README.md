@@ -29,8 +29,12 @@ Cue is a fast, calm, local-first TV and movie tracker written in Rust. It keeps 
 - [Privacy Policy](PRIVACY.md)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Android APK Build Guide](docs/android-build.md)
+- [Changelog](CHANGELOG.md)
 - [Cross-Browser Fix & Test Matrix](docs/test-matrix.md)
 - [Legal Check & Attribution Audit](docs/legal-check.md)
+- [Zero-Cost Monitoring Runbook](docs/monitoring.md)
+- [Maintenance Routine](docs/maintenance.md)
+- [v1.2 Roadmap](docs/roadmap-v1.2.md)
 - [Free-Tier Watchlist](docs/free-tier-watchlist.md)
 - Architecture Decision Records: [Stack](docs/decisions/0001-stack.md) · [UI Spike](docs/decisions/0002-ui-spike.md) · [API Host](docs/decisions/0003-api-host.md) · [Sync](docs/decisions/0004-sync.md) · [Notifications](docs/decisions/0005-notifications.md)
 

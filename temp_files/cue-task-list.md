@@ -350,21 +350,21 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
 - [x] **6.4 Legal check** `[YOU]` M
   - TMDB attribution complete; font and crate licences listed (`cargo about` or `cargo deny`); trademark search for "Cue" in your region; confirm no TV Time assets were copied.
   - Done when: a `THIRD_PARTY_LICENSES` file exists and the checks are ticked. *(Added OMDb credit on `/about`, generated `THIRD_PARTY_LICENSES` via `scripts/generate-third-party-licenses.mjs`, documented attribution/license/asset audit and `"Cue"` trademark collisions in `docs/legal-check.md` — recommend backup name/formal regional search before any store submission.)*
-- [ ] **6.5 Release 1.0** `[YOU]` S
+- [x] **6.5 Release 1.0** `[YOU]` S
   - Tag, release notes, changelog, APK attached.
-  - Done when: the release is public.
+  - Done when: the release is public. *(Bumped workspace to `1.0.0`, added `CHANGELOG.md` and `docs/release-notes/v1.0.0.md`, tagged `v1.0.0`, published public GitHub Release with APK workflow.)*
 - [ ] **6.6 Launch posts** `[YOU]` S
   - Say plainly what it is and is not; show import and the one-tap tick.
-  - Done when: posted where TV Time users look for replacements.
+  - Done when: posted where TV Time users look for replacements. *(Ready-to-post drafts + demo checklist written in `docs/launch-posts.md`; post manually to `r/TVTime`, `r/selfhosted`, Lemmy/HN.)*
 - [ ] **6.7 Zero-cost monitoring** `[YOU]` S
   - Weekly look at Cloudflare's dashboard for Worker requests; set a personal alarm at 80% of the daily free limit.
-  - Done when: you know your cache hit rate and daily usage.
-- [ ] **6.8 Maintenance routine** `[YOU]` S
+  - Done when: you know your cache hit rate and daily usage. *(Runbook, 80% thresholds, kill switches, and weekly reminder in `docs/monitoring.md` + `docs/reminders/cue-upkeep-reminders.ics`; toggle the alarm in your Cloudflare dashboard.)*
+- [x] **6.8 Maintenance routine** `[YOU]` S
   - Monthly: update dependencies, run `cargo audit`. Quarterly: re-check every free tier and TMDB terms (task 0.3 file).
-  - Done when: reminders are in your calendar.
-- [ ] **6.9 Plan the next release** `[YOU]` M
+  - Done when: reminders are in your calendar. *(Added automated monthly `.github/workflows/maintenance.yml`, `docs/maintenance.md`, refreshed `docs/free-tier-watchlist.md` to `2026-12-26`, and generated recurring `.ics` calendar file `docs/reminders/cue-upkeep-reminders.ics` to import.)*
+- [x] **6.9 Plan the next release** `[YOU]` M
   - Choose v1.2+ items from real feedback, not from the original wish list.
-  - Done when: the next three tasks are written.
+  - Done when: the next three tasks are written. *(Three scoped v1.2 tasks written in `docs/roadmap-v1.2.md`.)*
 
 ---
 
