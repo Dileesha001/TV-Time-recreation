@@ -1,0 +1,34 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Cue//Upkeep Reminders//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Cue Upkeep Reminders
+BEGIN:VEVENT
+UID:cue-weekly-monitoring@cue.dev
+DTSTAMP:20261226T060000Z
+DTSTART:20261228T090000Z
+DURATION:PT15M
+RRULE:FREQ=WEEKLY;BYDAY=MO
+SUMMARY:Cue: weekly Cloudflare Worker usage check
+DESCRIPTION:Check cue-api requests/day (80% alarm at 80\,000)\, cache hit rate\, KV writes (<1\,000/day)\, and D1 writes. See docs/monitoring.md.
+END:VEVENT
+BEGIN:VEVENT
+UID:cue-monthly-maintenance@cue.dev
+DTSTAMP:20261226T060000Z
+DTSTART:20270101T090000Z
+DURATION:PT30M
+RRULE:FREQ=MONTHLY;BYMONTHDAY=1
+SUMMARY:Cue: monthly dependency and cargo audit check
+DESCRIPTION:Review Monthly Maintenance CI workflow\, run cargo update\, cargo audit\, cargo deny check\, and regenerate THIRD_PARTY_LICENSES. See docs/maintenance.md.
+END:VEVENT
+BEGIN:VEVENT
+UID:cue-quarterly-free-tier@cue.dev
+DTSTAMP:20261226T060000Z
+DTSTART:20270101T100000Z
+DURATION:PT30M
+RRULE:FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=1
+SUMMARY:Cue: quarterly free-tier and TMDB terms check
+DESCRIPTION:Re-verify every row in docs/free-tier-watchlist.md (TMDB\, JustWatch\, OMDb\, Cloudflare Workers/Pages/KV/D1\, GitHub Actions) and spot-check offline PWA.
+END:VEVENT
+END:VCALENDAR
