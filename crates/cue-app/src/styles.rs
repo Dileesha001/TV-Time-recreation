@@ -125,6 +125,8 @@ body {{
     margin: 0;
     padding: 0;
     min-height: 100%;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
     font-family: var(--font-body);
     font-size: var(--fs-16);
     line-height: 1.5;
@@ -134,6 +136,7 @@ body {{
 
 .cue-theme-root {{
     min-height: 100vh;
+    min-height: 100dvh;
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-body);
@@ -159,7 +162,8 @@ body {{
     max-width: 720px;
     margin: 0 auto;
     min-height: 100vh;
-    padding: 20px 16px 104px;
+    min-height: 100dvh;
+    padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(104px + env(safe-area-inset-bottom, 0px));
 }}
 
 a {{
@@ -766,7 +770,7 @@ p {{
     position: fixed;
     left: 50%;
     transform: translateX(-50%);
-    bottom: 72px;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
     width: min(688px, calc(100vw - 24px));
     background: var(--surface);
     border: 1px solid var(--hairline);
@@ -799,6 +803,8 @@ p {{
     bottom: 0;
     background: var(--nav-bg);
     border-top: 1px solid var(--hairline);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
     z-index: 30;
 }}
@@ -1371,6 +1377,7 @@ p {{
         position: sticky;
         top: 24px;
         max-height: calc(100vh - 48px);
+        max-height: calc(100dvh - 48px);
         overflow-y: auto;
     }}
     .cue-split-detail.cue-split-detail-always {{
@@ -1455,6 +1462,20 @@ p {{
 .cue-season-rate-row {{
     border-color: var(--accent);
 }}
+
+/* Small-screen safeguards (360px / 320px viewports) */
+@media (max-width: 390px) {{
+    .cue-nav-tab {{
+        font-size: 13px;
+        padding: 0 4px;
+    }}
+}}
+
+@media (max-width: 340px) {{
+    .cue-stats-grid {{
+        grid-template-columns: minmax(0, 1fr);
+    }}
+}}
 "#
     )
 }
@@ -1529,6 +1550,20 @@ mod tests {
                 ratio >= MIN_AA_CONTRAST,
                 "{label} failed AA contrast: {ratio:.2}"
             );
+        }
+    }
+
+    #[test]
+    fn stylesheet_includes_cross_browser_and_safe_area_rules() {
+        let css = super::build_stylesheet();
+        for needle in [
+            "100dvh",
+            "safe-area-inset-top",
+            "safe-area-inset-bottom",
+            "-webkit-backdrop-filter",
+            "overflow-x: clip",
+        ] {
+            assert!(css.contains(needle), "stylesheet missing {needle}");
         }
     }
 }

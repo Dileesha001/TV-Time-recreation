@@ -50,6 +50,17 @@ pub fn AboutScreen() -> Element {
                 }
                 " via TMDB."
             }
+            p { class: "cue-page-sub", style: "margin-top: 8px;",
+                "Optional IMDb ratings are fetched via the "
+                a {
+                    href: "https://www.omdbapi.com/",
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    class: "cue-text-link",
+                    "OMDb API"
+                }
+                "."
+            }
         }
 
         section {

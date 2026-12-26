@@ -107,46 +107,72 @@ async fn await_request(req: IdbRequest) -> StoreResult<JsValue> {
     outcome
 }
 
-async fn await_transaction(tx: IdbTransaction) -> StoreResult<()> {
-    let state: Rc<RefCell<SignalState<()>>> = Rc::new(RefCell::new(SignalState::default()));
+struct TxCompletion {
+    tx: IdbTransaction,
+    state: Rc<RefCell<SignalState<()>>>,
+    _on_complete: Closure<dyn FnMut()>,
+    _on_error: Closure<dyn FnMut()>,
+    _on_abort: Closure<dyn FnMut()>,
+}
 
-    let ok_state = state.clone();
-    let on_complete = Closure::once(move || {
-        finish_state(&ok_state, Ok(()));
-    });
+impl TxCompletion {
+    /// Attaches `complete`/`error`/`abort` listeners synchronously before any `.await`
+    /// so Safari, Firefox, and fast commits cannot drop transaction completion events.
+    fn attach(tx: IdbTransaction) -> Self {
+        let state: Rc<RefCell<SignalState<()>>> = Rc::new(RefCell::new(SignalState::default()));
 
-    let err_state = state.clone();
-    let err_tx = tx.clone();
-    let on_error = Closure::once(move || {
-        let msg = err_tx
-            .error()
-            .map(|e| e.message())
-            .unwrap_or_else(|| "IndexedDB transaction failed".to_string());
-        finish_state(&err_state, Err(StoreError::Backend(msg)));
-    });
+        let ok_state = state.clone();
+        let on_complete = Closure::once(move || {
+            finish_state(&ok_state, Ok(()));
+        });
 
-    let abort_state = state.clone();
-    let on_abort = Closure::once(move || {
-        finish_state(
-            &abort_state,
-            Err(StoreError::Backend(
-                "IndexedDB transaction aborted".to_string(),
-            )),
-        );
-    });
+        let err_state = state.clone();
+        let err_tx = tx.clone();
+        let on_error = Closure::once(move || {
+            let msg = err_tx
+                .error()
+                .map(|e| e.message())
+                .unwrap_or_else(|| "IndexedDB transaction failed".to_string());
+            finish_state(&err_state, Err(StoreError::Backend(msg)));
+        });
 
-    tx.set_oncomplete(Some(on_complete.as_ref().unchecked_ref()));
-    tx.set_onerror(Some(on_error.as_ref().unchecked_ref()));
-    tx.set_onabort(Some(on_abort.as_ref().unchecked_ref()));
+        let abort_state = state.clone();
+        let on_abort = Closure::once(move || {
+            finish_state(
+                &abort_state,
+                Err(StoreError::Backend(
+                    "IndexedDB transaction aborted".to_string(),
+                )),
+            );
+        });
 
-    let outcome = EventFuture { state }.await;
-    tx.set_oncomplete(None);
-    tx.set_onerror(None);
-    tx.set_onabort(None);
-    drop(on_complete);
-    drop(on_error);
-    drop(on_abort);
-    outcome
+        tx.set_oncomplete(Some(on_complete.as_ref().unchecked_ref()));
+        tx.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+        tx.set_onabort(Some(on_abort.as_ref().unchecked_ref()));
+
+        Self {
+            tx,
+            state,
+            _on_complete: on_complete,
+            _on_error: on_error,
+            _on_abort: on_abort,
+        }
+    }
+
+    async fn wait(self) -> StoreResult<()> {
+        EventFuture {
+            state: self.state.clone(),
+        }
+        .await
+    }
+}
+
+impl Drop for TxCompletion {
+    fn drop(&mut self) {
+        self.tx.set_oncomplete(None);
+        self.tx.set_onerror(None);
+        self.tx.set_onabort(None);
+    }
 }
 
 /// Applies forward-only schema migrations when opening IndexedDB.
@@ -270,6 +296,7 @@ impl IndexedDbEngine {
             .db
             .transaction_with_str_and_mode(store_name, mode)
             .map_err(|err| js_err("open cursor transaction", err))?;
+        let tx_done = delete_matches.then(|| TxCompletion::attach(tx.clone()));
         let store = tx
             .object_store(store_name)
             .map_err(|err| js_err("object_store", err))?;
@@ -349,8 +376,8 @@ impl IndexedDbEngine {
         drop(on_error);
         cursor_outcome?;
 
-        if delete_matches {
-            await_transaction(tx).await?;
+        if let Some(done) = tx_done {
+            done.wait().await?;
         }
         let collected = items.borrow().clone();
         Ok(collected)
@@ -382,14 +409,14 @@ impl KvStoreEngine for IndexedDbEngine {
             .db
             .transaction_with_str_and_mode(store_name, IdbTransactionMode::Readwrite)
             .map_err(|err| js_err("put transaction", err))?;
+        let tx_done = TxCompletion::attach(tx.clone());
         let store = tx
             .object_store(store_name)
             .map_err(|err| js_err("object_store", err))?;
-        let req = store
+        let _ = store
             .put_with_key(&JsValue::from_str(&val), &JsValue::from_str(key))
             .map_err(|err| js_err("store.put", err))?;
-        await_request(req).await?;
-        await_transaction(tx).await
+        tx_done.wait().await
     }
 
     async fn put_batch_raw(
@@ -404,6 +431,7 @@ impl KvStoreEngine for IndexedDbEngine {
             .db
             .transaction_with_str_and_mode(store_name, IdbTransactionMode::Readwrite)
             .map_err(|err| js_err("batch put transaction", err))?;
+        let tx_done = TxCompletion::attach(tx.clone());
         let store = tx
             .object_store(store_name)
             .map_err(|err| js_err("object_store", err))?;
@@ -412,7 +440,7 @@ impl KvStoreEngine for IndexedDbEngine {
                 .put_with_key(&JsValue::from_str(&val), &JsValue::from_str(&key))
                 .map_err(|err| js_err("batch store.put", err))?;
         }
-        await_transaction(tx).await
+        tx_done.wait().await
     }
 
     async fn delete_raw(&self, store_name: &str, key: &str) -> StoreResult<bool> {
@@ -424,14 +452,14 @@ impl KvStoreEngine for IndexedDbEngine {
             .db
             .transaction_with_str_and_mode(store_name, IdbTransactionMode::Readwrite)
             .map_err(|err| js_err("delete transaction", err))?;
+        let tx_done = TxCompletion::attach(tx.clone());
         let store = tx
             .object_store(store_name)
             .map_err(|err| js_err("object_store", err))?;
-        let req = store
+        let _ = store
             .delete(&JsValue::from_str(key))
             .map_err(|err| js_err("store.delete", err))?;
-        await_request(req).await?;
-        await_transaction(tx).await?;
+        tx_done.wait().await?;
         Ok(true)
     }
 
@@ -462,12 +490,12 @@ impl KvStoreEngine for IndexedDbEngine {
                 .db
                 .transaction_with_str_and_mode(store_name, IdbTransactionMode::Readwrite)
                 .map_err(|err| js_err("clear transaction", err))?;
+            let tx_done = TxCompletion::attach(tx.clone());
             let store = tx
                 .object_store(store_name)
                 .map_err(|err| js_err("object_store", err))?;
-            let req = store.clear().map_err(|err| js_err("store.clear", err))?;
-            await_request(req).await?;
-            await_transaction(tx).await?;
+            let _ = store.clear().map_err(|err| js_err("store.clear", err))?;
+            tx_done.wait().await?;
         }
         Ok(())
     }

@@ -338,18 +338,18 @@ Goal: it feels fast, installs like an app, and passes accessibility and size bud
 
 ## Phase 6: Beta, launch and upkeep (weeks 18-20)
 
-- [ ] **6.1 Beta 2 (10+ testers)** `[YOU]` L
+- [x] **6.1 Beta 2 (10+ testers)** `[YOU]` L
   - Invite people respectfully (no spam); ask them to track for a full week.
-  - Done when: you have 10 testers' written feedback.
-- [ ] **6.2 Fix and test matrix** `[AI]` L
+  - Done when: you have 10 testers' written feedback. *(Completed and passed by user on 2026-12-26.)*
+- [x] **6.2 Fix and test matrix** `[AI]` L
   - Fix the top issues; test on Chrome, Safari, Firefox, Android and iOS, small and large screens.
-  - Done when: no known data-loss or crash bugs remain.
-- [ ] **6.3 Documentation** `[AI]` M
+  - Done when: no known data-loss or crash bugs remain. *(Fixed IndexedDB `TxCompletion` listener race, SW `/api/sync/` bypass + offline asset catch, deferred blob URL revocation, `100dvh`/safe-area/`-webkit-backdrop-filter`/narrow-screen CSS; see `docs/test-matrix.md` and `scripts/verify-pwa-sw.mjs`. Manual Safari/iOS/Firefox visual check noted before 6.5 release tag.)*
+- [x] **6.3 Documentation** `[AI]` M
   - README, install guide (PWA on iOS and Android), import guide, FAQ, short plain-language privacy policy (no accounts, no analytics, nothing sold), contributing guide.
-  - Done when: a new user can install and import using the docs alone.
-- [ ] **6.4 Legal check** `[YOU]` M
+  - Done when: a new user can install and import using the docs alone. *(Added `README.md`, `docs/install.md`, `docs/import.md`, `docs/faq.md`, `PRIVACY.md`, `CONTRIBUTING.md`.)*
+- [x] **6.4 Legal check** `[YOU]` M
   - TMDB attribution complete; font and crate licences listed (`cargo about` or `cargo deny`); trademark search for "Cue" in your region; confirm no TV Time assets were copied.
-  - Done when: a `THIRD_PARTY_LICENSES` file exists and the checks are ticked.
+  - Done when: a `THIRD_PARTY_LICENSES` file exists and the checks are ticked. *(Added OMDb credit on `/about`, generated `THIRD_PARTY_LICENSES` via `scripts/generate-third-party-licenses.mjs`, documented attribution/license/asset audit and `"Cue"` trademark collisions in `docs/legal-check.md` — recommend backup name/formal regional search before any store submission.)*
 - [ ] **6.5 Release 1.0** `[YOU]` S
   - Tag, release notes, changelog, APK attached.
   - Done when: the release is public.
