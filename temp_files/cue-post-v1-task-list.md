@@ -14,9 +14,9 @@ Follow-up checklist after **Cue `v1.0.0`** shipped (see [`temp_files/cue-task-li
 
 Goal: get the already-verified local v1.2 commit (`ebe8089`) onto `main` and live on Cloudflare Pages.
 
-- [ ] **1.1 Move untracked personal folder out of repo** `[YOU]` S
+- [x] **1.1 Move untracked personal folder out of repo** `[YOU]` S
   - Move `CV/` outside `e:\TV-Time-recreation` so it can never be staged accidentally.
-  - Done when: `git status -sb` shows no `?? CV/` entry. *(Added `CV/` to local `.git/info/exclude` so Git ignores it safely; move `e:\TV-Time-recreation\CV` out of the repo folder whenever ready.)*
+  - Done when: `git status -sb` shows no `?? CV/` entry. *(Moved `CV/` to `e:\CV` and removed temporary `.git/info/exclude` entry.)*
 - [x] **1.2 Push `feat/v1.2-auto-sync-onboarding` & merge PR** `[YOU]` / `[AI]` S
   - Once GitHub is reachable, push commit `ebe8089` (`git push -u origin feat/v1.2-auto-sync-onboarding`), open a PR to `main`, confirm both CI checks pass (`Format, Clippy, Test, WASM Size` and `Security Audit & Dependency Policy`), and merge.
   - Done when: PR is merged and the `Deploy` workflow succeeds on `main` (`https://cue-app-d2i.pages.dev`).
