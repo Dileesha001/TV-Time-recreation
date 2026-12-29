@@ -15,10 +15,45 @@ use crate::clock::local_today;
 use crate::components::poster::Poster;
 use crate::components::status_banner::{COPY_EMPTY_UP_NEXT, ErrorBanner, OfflineBanner};
 use crate::components::tick::TickButton;
+use crate::import_session::has_resumable_import_session;
 use crate::screens::title::TitleDetailBody;
 use crate::state::AppState;
 
 const SWIPE_THRESHOLD_PX: f64 = 72.0;
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+const KEY_ONBOARDING_IMPORT_DISMISSED: &str = "cue_onboarding_import_dismissed_v1";
+
+#[cfg(target_arch = "wasm32")]
+fn is_onboarding_import_dismissed() -> bool {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item(KEY_ONBOARDING_IMPORT_DISMISSED).ok().flatten())
+        .is_some_and(|v| v == "1")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_onboarding_import_dismissed() -> bool {
+    false
+}
+
+#[cfg(target_arch = "wasm32")]
+fn dismiss_onboarding_import_card() {
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = storage.set_item(KEY_ONBOARDING_IMPORT_DISMISSED, "1");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn dismiss_onboarding_import_card() {}
+
+/// Returns `true` when the quiet first-run import shortcut card should appear on empty `Up Next`.
+pub fn should_show_onboarding_import_card(
+    has_tracked_titles: bool,
+    dismissed: bool,
+    quiet_mode: bool,
+) -> bool {
+    !has_tracked_titles && !dismissed && !quiet_mode
+}
 
 #[derive(Clone, PartialEq)]
 struct UpNextRowData {
@@ -46,6 +81,7 @@ fn title_route_parts(id: TitleId) -> (String, u64) {
 #[component]
 pub fn UpNextScreen() -> Element {
     let mut state = use_context::<AppState>();
+    let mut onboarding_dismissed = use_signal(is_onboarding_import_dismissed);
     let today = local_today();
     let global_error = state.last_error.read().clone();
 
@@ -183,6 +219,36 @@ pub fn UpNextScreen() -> Element {
                         p { "{COPY_EMPTY_UP_NEXT}" }
                         div { style: "margin-top: 14px;",
                             Link { to: Route::Search {}, class: "cue-btn cue-btn-accent", "Search titles" }
+                        }
+                    }
+                    if should_show_onboarding_import_card(
+                        !tracked_map.is_empty(),
+                        *onboarding_dismissed.read(),
+                        state.settings.read().quiet_mode,
+                    ) {
+                        section { class: "cue-card-box", style: "margin-top: 18px;", aria_label: "Import existing history",
+                            h2 { class: "cue-section-heading", style: "margin-top: 0;", "Moving from another tracker?" }
+                            p { class: "cue-page-sub", style: "margin-bottom: 12px;",
+                                "Import your history from TV Time, Trakt, Letterboxd, or CSV. Everything stays on your device."
+                            }
+                            div { style: "display: flex; gap: 8px; flex-wrap: wrap;",
+                                Link { to: Route::Import {}, class: "cue-btn", style: "display: inline-flex; align-items: center;",
+                                    if has_resumable_import_session() {
+                                        "Resume import"
+                                    } else {
+                                        "Import history"
+                                    }
+                                }
+                                button {
+                                    r#type: "button",
+                                    class: "cue-btn cue-btn-ghost",
+                                    onclick: move |_| {
+                                        dismiss_onboarding_import_card();
+                                        onboarding_dismissed.set(true);
+                                    },
+                                    "Dismiss"
+                                }
+                            }
                         }
                     }
                 } else {
@@ -360,5 +426,19 @@ fn UpNextRow(row: UpNextRowData) -> Element {
                 on_tap: move |_| trigger_mark(),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_show_onboarding_import_card;
+
+    #[test]
+    fn onboarding_import_card_shows_only_when_empty_undismissed_and_not_quiet() {
+        assert!(should_show_onboarding_import_card(false, false, false));
+        assert!(!should_show_onboarding_import_card(true, false, false));
+        assert!(!should_show_onboarding_import_card(false, true, false));
+        assert!(!should_show_onboarding_import_card(false, false, true));
+        assert!(!should_show_onboarding_import_card(true, true, true));
     }
 }

@@ -436,6 +436,15 @@ pub fn YouScreen() -> Element {
                     "Encrypted sync & devices"
                 }
             }
+            if let Some(sync_badge) = state.sync_status.read().format_status_badge(
+                crate::clock::now_utc().timestamp_millis(),
+                *state.is_offline.read(),
+                state.settings.read().quiet_mode,
+            ) {
+                p { class: "cue-page-sub", style: "margin-top: 8px;", role: "status",
+                    "Sync status: {sync_badge}"
+                }
+            }
         }
 
         section { style: "margin-bottom: 24px;",

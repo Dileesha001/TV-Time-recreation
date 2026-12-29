@@ -118,7 +118,9 @@ pub fn SyncScreen() -> Element {
             let mut st_sync = SyncState::default();
             match run_sync_cycle(&store, &api, &creds, &mut st_sync).await {
                 Ok(res) => {
+                    let remaining = st_sync.outbox.len();
                     sync_state_sig.set(st_sync);
+                    state.record_manual_sync_result(Ok(remaining));
                     notice.set(Some(format!(
                         "Encrypted sync enabled. Uploaded {} records.",
                         res.pushed
@@ -127,7 +129,10 @@ pub fn SyncScreen() -> Element {
                         devices_sig.set(list);
                     }
                 }
-                Err(err) => sync_error.set(Some(err)),
+                Err(err) => {
+                    state.record_manual_sync_result(Err(err.clone()));
+                    sync_error.set(Some(err));
+                }
             }
             busy.set(false);
         });
@@ -146,7 +151,9 @@ pub fn SyncScreen() -> Element {
         spawn_forever(async move {
             match run_sync_cycle(&store, &api, &creds, &mut st_sync).await {
                 Ok(res) => {
+                    let remaining = st_sync.outbox.len();
                     sync_state_sig.set(st_sync);
+                    state.record_manual_sync_result(Ok(remaining));
                     state.reload_from_store().await;
                     refresh_missing_titles(state).await;
                     notice.set(Some(format!(
@@ -157,7 +164,10 @@ pub fn SyncScreen() -> Element {
                         devices_sig.set(list);
                     }
                 }
-                Err(err) => sync_error.set(Some(err)),
+                Err(err) => {
+                    state.record_manual_sync_result(Err(err.clone()));
+                    sync_error.set(Some(err));
+                }
             }
             busy.set(false);
         });
@@ -276,7 +286,9 @@ pub fn SyncScreen() -> Element {
             let mut st_sync = SyncState::default();
             match run_sync_cycle(&store, &api, &creds, &mut st_sync).await {
                 Ok(res) => {
+                    let remaining = st_sync.outbox.len();
                     sync_state_sig.set(st_sync);
+                    state.record_manual_sync_result(Ok(remaining));
                     state.reload_from_store().await;
                     refresh_missing_titles(state).await;
                     join_uri_input.set(String::new());
@@ -288,7 +300,10 @@ pub fn SyncScreen() -> Element {
                         devices_sig.set(list);
                     }
                 }
-                Err(err) => sync_error.set(Some(err)),
+                Err(err) => {
+                    state.record_manual_sync_result(Err(err.clone()));
+                    sync_error.set(Some(err));
+                }
             }
             busy.set(false);
         });
@@ -361,7 +376,9 @@ pub fn SyncScreen() -> Element {
             let mut st_sync = SyncState::default();
             match run_sync_cycle(&store, &api, &creds, &mut st_sync).await {
                 Ok(res) => {
+                    let remaining = st_sync.outbox.len();
                     sync_state_sig.set(st_sync);
+                    state.record_manual_sync_result(Ok(remaining));
                     state.reload_from_store().await;
                     refresh_missing_titles(state).await;
                     join_locator_input.set(String::new());
@@ -374,7 +391,10 @@ pub fn SyncScreen() -> Element {
                         devices_sig.set(list);
                     }
                 }
-                Err(err) => sync_error.set(Some(err)),
+                Err(err) => {
+                    state.record_manual_sync_result(Err(err.clone()));
+                    sync_error.set(Some(err));
+                }
             }
             busy.set(false);
         });
@@ -384,6 +404,11 @@ pub fn SyncScreen() -> Element {
     let current_sync_state = sync_state_sig.read().clone();
     let devices = devices_sig.read().clone();
     let is_busy = *busy.read();
+    let status_label = state.sync_status.read().format_status_badge(
+        crate::clock::now_utc().timestamp_millis(),
+        *state.is_offline.read(),
+        false,
+    );
 
     rsx! {
         div { class: "cue-app-frame",
@@ -427,6 +452,11 @@ pub fn SyncScreen() -> Element {
                             current_sync_state.outbox.len()
                         )}
                     }
+                    if let Some(badge) = status_label.clone() {
+                        p { class: "cue-page-sub", style: "margin-bottom: 10px;", role: "status",
+                            "Auto-sync: {badge}"
+                        }
+                    }
                     div { style: "display: flex; gap: 8px; flex-wrap: wrap;",
                         button {
                             r#type: "button",
@@ -448,6 +478,7 @@ pub fn SyncScreen() -> Element {
                             onclick: move |_| {
                                 clear_sync_credentials();
                                 clear_sync_state();
+                                state.refresh_sync_enabled_status();
                                 creds_sig.set(None);
                                 devices_sig.set(Vec::new());
                                 pairing_bundle.set(None);
@@ -605,6 +636,7 @@ pub fn SyncScreen() -> Element {
                                                     Ok(()) => {
                                                         clear_sync_credentials();
                                                         clear_sync_state();
+                                                        state.refresh_sync_enabled_status();
                                                         creds_sig.set(None);
                                                         devices_sig.set(Vec::new());
                                                         pairing_bundle.set(None);

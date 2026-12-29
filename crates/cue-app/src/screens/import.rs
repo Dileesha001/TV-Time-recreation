@@ -736,6 +736,7 @@ pub fn ImportScreen() -> Element {
                                                             {
                                                                 Ok(final_rep) => {
                                                                     st.reload_from_store().await;
+                                                                    st.notify_local_data_changed();
                                                                     s.phase = ImportPhase::Completed;
                                                                     s.status_note = Some(format!(
                                                                         "Imported {} titles and {} watch entries.",

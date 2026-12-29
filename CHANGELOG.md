@@ -4,6 +4,12 @@ All notable changes to Cue are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Cue follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Automatic debounced background E2EE sync (v1.2):** Pure `SyncSchedulerState` and `SyncScheduleConfig` in `cue-core` with 15 s debounce after local mutations, 30 s focus/online pull throttle, exponential retry backoff (capped at 5 min), and a quiet inline sync status indicator on `/sync` and **You** (hidden in Quiet mode when idle).
+- **Guided first-run import card (v1.2):** Dismissible, quiet shortcut card inside the empty **Next** (`/`) state linking directly to `/import` for TV Time, Trakt, Letterboxd, or CSV imports (hidden once titles are tracked, dismissed, or in Quiet mode).
+
 ## [1.0.0] - 2026-12-26
 
 First public stable release of **Cue** — a fast, calm, local-first TV and movie tracker written in Rust.
