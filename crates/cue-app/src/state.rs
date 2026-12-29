@@ -8,11 +8,12 @@ use dioxus::prelude::*;
 
 use cue_core::{
     CustomList, Episode, EpisodeFeedback, EpisodeKey, EpisodeMood, RefreshConfig, SeasonFeedback,
-    SeasonKey, Settings, Store, StoreResult, ThemePreference, Title, TitleId, TitleKind,
-    TrackedTitle, TrackingState, WatchChangeSet, WatchedEpisode, add_title_to_list,
-    create_custom_list, has_aired, is_airing_today, mark_movie, mark_season, mark_show, mark_up_to,
-    move_list_item, plan_watching_refresh, remove_title_from_list, rename_custom_list,
-    rewatch_episode, undo_watch_change, unmark_episode, unmark_movie,
+    SeasonKey, Settings, Store, StoreResult, SyncScheduleConfig, SyncSchedulerState,
+    ThemePreference, Title, TitleId, TitleKind, TrackedTitle, TrackingState, WatchChangeSet,
+    WatchedEpisode, add_title_to_list, collect_synced_title_ids, create_custom_list, has_aired,
+    is_airing_today, mark_movie, mark_season, mark_show, mark_up_to, move_list_item,
+    plan_watching_refresh, remove_title_from_list, rename_custom_list, rewatch_episode,
+    undo_watch_change, unmark_episode, unmark_movie,
 };
 use cue_tmdb::{
     TmdbMediaSummary, map_episode, map_movie_details, map_season_episodes, map_tv_details,
@@ -28,6 +29,7 @@ use crate::local_cache::{
 use crate::pwa::{PwaStatus, install_pwa_listener, read_pwa_status};
 use crate::storage::AppStore;
 use crate::storage_safety::{StorageHealth, probe_and_persist_storage};
+use crate::sync_client::{load_sync_credentials, load_sync_state, run_sync_cycle};
 use crate::tint::fallback_tint_for_id;
 
 /// Reversible change stored in the 5-second Undo bar.
@@ -235,6 +237,8 @@ pub struct AppState {
     pub pwa: Signal<PwaStatus>,
     pub storage_health: Signal<StorageHealth>,
     pub low_storage_dismissed: Signal<bool>,
+    pub sync_status: Signal<SyncSchedulerState>,
+    pub sync_debounce_seq: Signal<u64>,
 }
 
 impl AppState {
@@ -303,6 +307,13 @@ impl AppState {
         let pwa = use_signal(read_pwa_status);
         let storage_health = use_signal(StorageHealth::default);
         let low_storage_dismissed = use_signal(|| false);
+        let sync_status = use_signal(|| {
+            SyncSchedulerState::new(
+                load_sync_credentials().is_some(),
+                load_sync_state().outbox.len(),
+            )
+        });
+        let sync_debounce_seq = use_signal(|| 0_u64);
 
         let state = Self {
             store,
@@ -326,19 +337,22 @@ impl AppState {
             pwa,
             storage_health,
             low_storage_dismissed,
+            sync_status,
+            sync_debounce_seq,
         };
 
         use_effect(move || {
             if *state.initialized.peek() {
                 return;
             }
-            install_connectivity_listeners(state.is_offline);
+            install_connectivity_listeners(state);
             install_pwa_listener(state.pwa);
             let mut st = state;
             spawn(async move {
                 st.open_and_hydrate().await;
                 let health = probe_and_persist_storage().await;
                 st.storage_health.set(health);
+                st.trigger_background_sync(false);
                 st.run_background_watching_refresh().await;
             });
         });
@@ -414,6 +428,132 @@ impl AppState {
 
     pub fn clear_error(&mut self) {
         self.last_error.set(None);
+    }
+
+    /// Syncs `sync_status.enabled` and queued outbox count from local storage.
+    pub fn refresh_sync_enabled_status(&mut self) {
+        let enabled = load_sync_credentials().is_some();
+        let pending = load_sync_state().outbox.len();
+        self.sync_status.write().set_enabled(enabled, pending);
+    }
+
+    /// Records the outcome of a manual sync triggered on `/sync`.
+    pub fn record_manual_sync_result(&mut self, result: Result<usize, String>) {
+        let now_ms = now_utc().timestamp_millis();
+        match result {
+            Ok(remaining) => {
+                self.sync_status.write().record_success(now_ms, remaining);
+            }
+            Err(err) => {
+                let remaining = load_sync_state().outbox.len();
+                self.sync_status.write().record_failure(
+                    now_ms,
+                    err,
+                    remaining,
+                    SyncScheduleConfig::default(),
+                );
+            }
+        }
+    }
+
+    /// Schedules a debounced background E2EE sync cycle when sync credentials exist.
+    pub fn notify_local_data_changed(&mut self) {
+        if load_sync_credentials().is_none() {
+            return;
+        }
+        let cfg = SyncScheduleConfig::default();
+        let now_ms = now_utc().timestamp_millis();
+        let delay_opt = {
+            let mut st = self.sync_status.write();
+            st.enabled = true;
+            st.mark_local_change(now_ms, cfg)
+        };
+        let Some(delay_ms) = delay_opt else {
+            return;
+        };
+        let next_seq = self.sync_debounce_seq.peek().wrapping_add(1);
+        self.sync_debounce_seq.set(next_seq);
+        let mut state = *self;
+        spawn_forever(async move {
+            sleep_ms_browser(delay_ms as i32).await;
+            if *state.sync_debounce_seq.peek() != next_seq {
+                return;
+            }
+            if *state.is_offline.peek() {
+                return;
+            }
+            state.trigger_background_sync(false);
+        });
+    }
+
+    /// Runs a quiet background E2EE sync cycle if allowed by debounce/focus/backoff rules.
+    pub fn trigger_background_sync(&mut self, force: bool) {
+        let Some(creds) = load_sync_credentials() else {
+            self.sync_status.write().set_enabled(false, 0);
+            return;
+        };
+        let cfg = SyncScheduleConfig::default();
+        let now_ms = now_utc().timestamp_millis();
+        let is_offline = *self.is_offline.peek();
+        let should_run = {
+            let mut sched = self.sync_status.write();
+            sched.enabled = true;
+            if !sched.should_sync_on_trigger(now_ms, is_offline, force, cfg) {
+                false
+            } else {
+                sched.begin_sync();
+                true
+            }
+        };
+        if !should_run {
+            return;
+        }
+
+        let store = self.store.read().clone();
+        let api = self.api_client();
+        let mut sync_state = load_sync_state();
+        let mut state = *self;
+        spawn_forever(async move {
+            match run_sync_cycle(&store, &api, &creds, &mut sync_state).await {
+                Ok(res) => {
+                    state
+                        .sync_status
+                        .write()
+                        .record_success(now_utc().timestamp_millis(), sync_state.outbox.len());
+                    if res.merge.applied > 0 || res.merge.tombstoned > 0 {
+                        state.reload_from_store().await;
+                        if let Ok(ids) = collect_synced_title_ids(&store).await {
+                            let missing: Vec<_> = {
+                                let titles = state.titles.read();
+                                ids.into_iter()
+                                    .filter(|id| !titles.contains_key(id))
+                                    .collect()
+                            };
+                            for id in missing.into_iter().take(10) {
+                                let _ = state.refresh_title_from_api(id).await;
+                            }
+                        }
+                    }
+                }
+                Err(err) => {
+                    let backoff_ms = state.sync_status.write().record_failure(
+                        now_utc().timestamp_millis(),
+                        err,
+                        sync_state.outbox.len(),
+                        cfg,
+                    );
+                    let retry_seq = state.sync_debounce_seq.peek().wrapping_add(1);
+                    state.sync_debounce_seq.set(retry_seq);
+                    if !*state.is_offline.peek() {
+                        sleep_ms_browser(backoff_ms as i32).await;
+                        if *state.sync_debounce_seq.peek() == retry_seq && !*state.is_offline.peek()
+                        {
+                            state.trigger_background_sync(false);
+                        }
+                    }
+                }
+            }
+        });
     }
 
     fn show_undo(&mut self, label: impl Into<String>, action: UndoAction) {
@@ -516,6 +656,7 @@ impl AppState {
                     .set(Some(format!("Couldn’t save tracking status ({err}).")));
                 return;
             }
+            state_clone.notify_local_data_changed();
             let _ = state_clone.refresh_title_from_api(id).await;
         });
     }
@@ -551,6 +692,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t update status ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
     }
@@ -567,6 +710,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t remove title ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
         self.show_undo(
@@ -609,6 +754,7 @@ impl AppState {
                 previous_tracked,
             },
         );
+        self.notify_local_data_changed();
         added_any
     }
 
@@ -669,6 +815,7 @@ impl AppState {
                             previous_tracked: None,
                         },
                     );
+                    state.notify_local_data_changed();
                 }
                 Ok(_) => {}
                 Err(err) => {
@@ -706,6 +853,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t save series rating ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
     }
@@ -749,6 +898,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t save episode notes ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
     }
@@ -922,6 +1073,7 @@ impl AppState {
                     }
                 }
             }
+            state.notify_local_data_changed();
         });
     }
 
@@ -934,6 +1086,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t save settings ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
     }
@@ -1031,6 +1185,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t save title rating ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
     }
@@ -1075,6 +1231,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t save season rating ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
     }
@@ -1097,6 +1255,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t save custom list ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
         Some(list)
@@ -1123,6 +1283,8 @@ impl AppState {
                     state
                         .last_error
                         .set(Some(format!("Couldn’t rename list ({err}).")));
+                } else {
+                    state.notify_local_data_changed();
                 }
             });
         }
@@ -1139,6 +1301,8 @@ impl AppState {
                 state
                     .last_error
                     .set(Some(format!("Couldn’t delete list ({err}).")));
+            } else {
+                state.notify_local_data_changed();
             }
         });
     }
@@ -1164,6 +1328,8 @@ impl AppState {
                     state
                         .last_error
                         .set(Some(format!("Couldn’t update list ({err}).")));
+                } else {
+                    state.notify_local_data_changed();
                 }
             });
         }
@@ -1190,6 +1356,8 @@ impl AppState {
                     state
                         .last_error
                         .set(Some(format!("Couldn’t update list ({err}).")));
+                } else {
+                    state.notify_local_data_changed();
                 }
             });
         }
@@ -1216,6 +1384,8 @@ impl AppState {
                     state
                         .last_error
                         .set(Some(format!("Couldn’t reorder list ({err}).")));
+                } else {
+                    state.notify_local_data_changed();
                 }
             });
         }
@@ -1255,6 +1425,7 @@ impl AppState {
             .map_err(|e| format!("Couldn’t import list ({e})."))?;
         let name = list.name.clone();
         self.custom_lists.write().push(list);
+        self.notify_local_data_changed();
         Ok(name)
     }
 
@@ -1499,7 +1670,7 @@ fn browser_is_offline() -> bool {
     }
 }
 
-fn install_connectivity_listeners(mut is_offline: Signal<bool>) {
+fn install_connectivity_listeners(mut state: AppState) {
     #[cfg(target_arch = "wasm32")]
     {
         use wasm_bindgen::JsCast;
@@ -1508,29 +1679,39 @@ fn install_connectivity_listeners(mut is_offline: Signal<bool>) {
         let Some(window) = web_sys::window() else {
             return;
         };
-        is_offline.set(!window.navigator().on_line());
+        state.is_offline.set(!window.navigator().on_line());
 
-        let mut offline_sig = is_offline;
+        let mut offline_sig = state.is_offline;
         let on_offline = Closure::wrap(Box::new(move || {
             offline_sig.set(true);
         }) as Box<dyn FnMut()>);
 
-        let mut online_sig = is_offline;
+        let mut online_state = state;
         let on_online = Closure::wrap(Box::new(move || {
-            online_sig.set(false);
+            online_state.is_offline.set(false);
+            online_state.trigger_background_sync(false);
+        }) as Box<dyn FnMut()>);
+
+        let mut focus_state = state;
+        let on_focus = Closure::wrap(Box::new(move || {
+            if !*focus_state.is_offline.peek() {
+                focus_state.trigger_background_sync(false);
+            }
         }) as Box<dyn FnMut()>);
 
         let _ =
             window.add_event_listener_with_callback("offline", on_offline.as_ref().unchecked_ref());
         let _ =
             window.add_event_listener_with_callback("online", on_online.as_ref().unchecked_ref());
+        let _ = window.add_event_listener_with_callback("focus", on_focus.as_ref().unchecked_ref());
         on_offline.forget();
         on_online.forget();
+        on_focus.forget();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = &mut is_offline;
+        let _ = &mut state;
     }
 }
 

@@ -30,6 +30,198 @@ pub const MAX_PUSH_BATCH: usize = 100;
 pub const MAX_PULL_LIMIT: u32 = 200;
 pub const TOMBSTONE_RETENTION_MS: i64 = 90 * 86_400_000;
 
+pub const DEFAULT_SYNC_DEBOUNCE_MS: i64 = 15_000;
+pub const DEFAULT_SYNC_MIN_FOCUS_INTERVAL_MS: i64 = 30_000;
+pub const DEFAULT_SYNC_RETRY_BASE_MS: i64 = 15_000;
+pub const DEFAULT_SYNC_RETRY_MAX_MS: i64 = 300_000;
+
+/// Timing configuration for automatic debounced background E2EE sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncScheduleConfig {
+    pub debounce_ms: i64,
+    pub min_focus_interval_ms: i64,
+    pub retry_base_ms: i64,
+    pub retry_max_ms: i64,
+}
+
+impl Default for SyncScheduleConfig {
+    fn default() -> Self {
+        Self {
+            debounce_ms: DEFAULT_SYNC_DEBOUNCE_MS,
+            min_focus_interval_ms: DEFAULT_SYNC_MIN_FOCUS_INTERVAL_MS,
+            retry_base_ms: DEFAULT_SYNC_RETRY_BASE_MS,
+            retry_max_ms: DEFAULT_SYNC_RETRY_MAX_MS,
+        }
+    }
+}
+
+/// Pure state machine tracking automatic background E2EE sync scheduling, backoff, and UI status.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncSchedulerState {
+    pub enabled: bool,
+    pub in_flight: bool,
+    pub dirty: bool,
+    pub pending_count: usize,
+    pub consecutive_failures: u32,
+    pub next_allowed_at_ms: Option<i64>,
+    pub last_synced_at_ms: Option<i64>,
+    pub last_error: Option<String>,
+}
+
+impl SyncSchedulerState {
+    pub fn new(enabled: bool, pending_count: usize) -> Self {
+        Self {
+            enabled,
+            dirty: pending_count > 0,
+            pending_count,
+            ..Self::default()
+        }
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool, pending_count: usize) {
+        self.enabled = enabled;
+        self.pending_count = pending_count;
+        self.dirty = enabled && (self.dirty || pending_count > 0);
+        if !enabled {
+            self.in_flight = false;
+            self.dirty = false;
+            self.consecutive_failures = 0;
+            self.next_allowed_at_ms = None;
+            self.last_error = None;
+        }
+    }
+
+    /// Marks local state dirty and returns the debounce delay in milliseconds if sync is enabled.
+    pub fn mark_local_change(&mut self, now_ms: i64, cfg: SyncScheduleConfig) -> Option<i64> {
+        if !self.enabled {
+            return None;
+        }
+        self.dirty = true;
+        let delay = cfg.debounce_ms.max(0);
+        self.next_allowed_at_ms = Some(now_ms.saturating_add(delay));
+        Some(delay)
+    }
+
+    /// Returns `true` when a sync cycle may start right now.
+    pub fn should_sync_on_trigger(
+        &self,
+        now_ms: i64,
+        is_offline: bool,
+        force: bool,
+        cfg: SyncScheduleConfig,
+    ) -> bool {
+        if !self.enabled || self.in_flight || is_offline {
+            return false;
+        }
+        if force {
+            return true;
+        }
+        if let Some(next_allowed) = self.next_allowed_at_ms
+            && now_ms < next_allowed
+        {
+            return false;
+        }
+        if !self.dirty
+            && let Some(last_synced) = self.last_synced_at_ms
+            && now_ms.saturating_sub(last_synced) < cfg.min_focus_interval_ms.max(0)
+        {
+            return false;
+        }
+        true
+    }
+
+    pub fn begin_sync(&mut self) {
+        self.in_flight = true;
+        self.last_error = None;
+    }
+
+    pub fn record_success(&mut self, now_ms: i64, remaining_queued: usize) {
+        self.in_flight = false;
+        self.pending_count = remaining_queued;
+        self.dirty = remaining_queued > 0;
+        self.consecutive_failures = 0;
+        self.next_allowed_at_ms = None;
+        self.last_synced_at_ms = Some(now_ms);
+        self.last_error = None;
+    }
+
+    /// Records a failed sync cycle and returns the exponential backoff delay in milliseconds.
+    pub fn record_failure(
+        &mut self,
+        now_ms: i64,
+        error: String,
+        remaining_queued: usize,
+        cfg: SyncScheduleConfig,
+    ) -> i64 {
+        self.in_flight = false;
+        self.dirty = true;
+        self.pending_count = remaining_queued;
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        let shift = self.consecutive_failures.saturating_sub(1).min(5);
+        let multiplier = 1_i64 << shift;
+        let base = cfg.retry_base_ms.max(0);
+        let cap = cfg.retry_max_ms.max(base);
+        let backoff = base.saturating_mul(multiplier).min(cap);
+        self.next_allowed_at_ms = Some(now_ms.saturating_add(backoff));
+        self.last_error = Some(error);
+        backoff
+    }
+
+    /// Formats a quiet, concise sync status label (hidden in `quiet_mode` when idle).
+    pub fn format_status_badge(
+        &self,
+        now_ms: i64,
+        is_offline: bool,
+        quiet_mode: bool,
+    ) -> Option<String> {
+        if !self.enabled {
+            return None;
+        }
+        let is_idle = !self.in_flight
+            && !self.dirty
+            && self.pending_count == 0
+            && self.last_error.is_none()
+            && !is_offline;
+        if quiet_mode && is_idle {
+            return None;
+        }
+        if self.in_flight {
+            return Some("Syncing…".to_string());
+        }
+        if is_offline {
+            return if self.pending_count > 0 {
+                Some(format!("Offline · {} queued", self.pending_count))
+            } else {
+                Some("Sync paused · Offline".to_string())
+            };
+        }
+        if self.last_error.is_some() {
+            return Some("Sync retry pending".to_string());
+        }
+        if self.dirty {
+            return if self.pending_count > 0 {
+                Some(format!("{} queued", self.pending_count))
+            } else {
+                Some("Changes queued".to_string())
+            };
+        }
+        let Some(last_ms) = self.last_synced_at_ms else {
+            return Some("Sync ready".to_string());
+        };
+        let age_secs = now_ms.saturating_sub(last_ms).max(0) / 1_000;
+        let label = if age_secs < 60 {
+            "Synced just now".to_string()
+        } else if age_secs < 3_600 {
+            format!("Synced {}m ago", age_secs / 60)
+        } else if age_secs < 86_400 {
+            format!("Synced {}h ago", age_secs / 3_600)
+        } else {
+            format!("Synced {}d ago", age_secs / 86_400)
+        };
+        Some(label)
+    }
+}
+
 const HKDF_AEAD_INFO: &[u8] = b"cue-sync-aead-v1";
 const NONCE_LEN: usize = 24;
 const CROCKFORD_B32: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -1027,5 +1219,101 @@ mod tests {
             assert_eq!(res.tombstoned, 1);
             assert!(store_b.get_tracked_title(id).await.unwrap().is_none());
         });
+    }
+
+    #[test]
+    fn sync_scheduler_debounces_throttles_focus_and_backs_off() {
+        let cfg = SyncScheduleConfig {
+            debounce_ms: 15_000,
+            min_focus_interval_ms: 30_000,
+            retry_base_ms: 15_000,
+            retry_max_ms: 120_000,
+        };
+        let mut sched = SyncSchedulerState::new(false, 0);
+        assert_eq!(sched.mark_local_change(1_000, cfg), None);
+        assert!(!sched.should_sync_on_trigger(1_000, false, false, cfg));
+        assert_eq!(sched.format_status_badge(1_000, false, false), None);
+
+        sched.set_enabled(true, 0);
+        assert_eq!(
+            sched.format_status_badge(1_000, false, false).as_deref(),
+            Some("Sync ready")
+        );
+        assert_eq!(
+            sched.format_status_badge(1_000, false, true),
+            None,
+            "quiet mode hides idle sync badge"
+        );
+
+        // Local change debounces until now + 15s (unless forced).
+        assert_eq!(sched.mark_local_change(10_000, cfg), Some(15_000));
+        assert!(!sched.should_sync_on_trigger(20_000, false, false, cfg));
+        assert!(sched.should_sync_on_trigger(25_000, false, false, cfg));
+        assert!(sched.should_sync_on_trigger(12_000, false, true, cfg));
+        assert!(!sched.should_sync_on_trigger(25_000, true, true, cfg));
+        assert_eq!(
+            sched.format_status_badge(15_000, false, true).as_deref(),
+            Some("Changes queued")
+        );
+
+        // In-flight guard and success reset.
+        sched.begin_sync();
+        assert!(!sched.should_sync_on_trigger(30_000, false, true, cfg));
+        assert_eq!(
+            sched.format_status_badge(26_000, false, true).as_deref(),
+            Some("Syncing…")
+        );
+        sched.record_success(30_000, 0);
+        assert!(!sched.should_sync_on_trigger(45_000, false, false, cfg));
+        assert!(sched.should_sync_on_trigger(60_000, false, false, cfg));
+        assert_eq!(
+            sched.format_status_badge(45_000, false, false).as_deref(),
+            Some("Synced just now")
+        );
+        assert_eq!(
+            sched.format_status_badge(45_000, false, true),
+            None,
+            "quiet mode hides synced idle badge"
+        );
+        assert_eq!(
+            sched.format_status_badge(150_000, false, false).as_deref(),
+            Some("Synced 2m ago")
+        );
+
+        // Exponential backoff capped at retry_max_ms, partial queue preserved, reset on success.
+        assert_eq!(
+            sched.record_failure(100_000, "net".to_string(), 3, cfg),
+            15_000
+        );
+        assert_eq!(
+            sched.format_status_badge(105_000, false, true).as_deref(),
+            Some("Sync retry pending")
+        );
+        assert_eq!(
+            sched.format_status_badge(105_000, true, true).as_deref(),
+            Some("Offline · 3 queued")
+        );
+        assert_eq!(
+            sched.record_failure(115_000, "net".to_string(), 3, cfg),
+            30_000
+        );
+        assert_eq!(
+            sched.record_failure(145_000, "net".to_string(), 3, cfg),
+            60_000
+        );
+        assert_eq!(
+            sched.record_failure(205_000, "net".to_string(), 3, cfg),
+            120_000
+        );
+        assert_eq!(
+            sched.record_failure(325_000, "net".to_string(), 3, cfg),
+            120_000
+        );
+        assert!(!sched.should_sync_on_trigger(400_000, false, false, cfg));
+        assert!(sched.should_sync_on_trigger(445_000, false, false, cfg));
+
+        sched.record_success(450_000, 0);
+        assert_eq!(sched.consecutive_failures, 0);
+        assert_eq!(sched.last_error, None);
     }
 }
