@@ -15,3 +15,8 @@ DAILY_UPSTREAM_CAP = "5000"
 [[kv_namespaces]]
 binding = "CACHE"
 id = "22bf7d34008b482e8e892cdb6e32d6f9"
+
+[[d1_databases]]
+binding = "SYNC_DB"
+database_name = "cue-sync"
+database_id = "f7a23217-2423-4cbe-906f-1abc73011b45"

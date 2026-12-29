@@ -28,6 +28,6 @@ These **three concrete v1.2 tasks** are grounded in findings from Beta 2, the cr
 
 - **Why:** The E2EE sync Worker endpoints pass local Wrangler + D1 E2E tests, and TV Time/Trakt/Letterboxd importers work cleanly, but live multi-device sync requires provisioning the Cloudflare D1 binding (`cue-sync`), and brand-new users landing on an empty **Next** (`/`) screen benefit from a single calm shortcut to import their existing history.
 - **Scope:**
-  - [ ] Provision Cloudflare D1 (`npx wrangler d1 create cue-sync`), apply `crates/cue-api/migrations/0001_sync.sql`, bind it in `crates/cue-api/wrangler.toml`, and verify live pairing between two real devices. *(Requires your Cloudflare account.)*
+  - [x] Provision Cloudflare D1 (`cue-sync`, ID `f7a23217-2423-4cbe-906f-1abc73011b45`, APAC), apply `crates/cue-api/migrations/0001_sync.sql`, and bind `SYNC_DB` in `crates/cue-api/wrangler.toml`. *(Verify live pairing between two real devices.)*
   - [x] Add one quiet, dismissible **Moving from another tracker?** import card inside the empty state of **Next** (`/`) routing directly to `/import` (no modal, no forced prompt, hidden in Quiet mode).
 - **Done when:** two physical devices pair and sync end-to-end against production `cue-api`, and a first-time user can jump straight from empty **Next** to `/import` in one tap.

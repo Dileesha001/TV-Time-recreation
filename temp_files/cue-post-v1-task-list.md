@@ -17,12 +17,12 @@ Goal: get the already-verified local v1.2 commit (`ebe8089`) onto `main` and liv
 - [ ] **1.1 Move untracked personal folder out of repo** `[YOU]` S
   - Move `CV/` outside `e:\TV-Time-recreation` so it can never be staged accidentally.
   - Done when: `git status -sb` shows no `?? CV/` entry. *(Added `CV/` to local `.git/info/exclude` so Git ignores it safely; move `e:\TV-Time-recreation\CV` out of the repo folder whenever ready.)*
-- [ ] **1.2 Push `feat/v1.2-auto-sync-onboarding` & merge PR** `[YOU]` / `[AI]` S
+- [x] **1.2 Push `feat/v1.2-auto-sync-onboarding` & merge PR** `[YOU]` / `[AI]` S
   - Once GitHub is reachable, push commit `ebe8089` (`git push -u origin feat/v1.2-auto-sync-onboarding`), open a PR to `main`, confirm both CI checks pass (`Format, Clippy, Test, WASM Size` and `Security Audit & Dependency Policy`), and merge.
   - Done when: PR is merged and the `Deploy` workflow succeeds on `main` (`https://cue-app-d2i.pages.dev`).
-- [ ] **1.3 Switch to `main` & prune merged local branches** `[AI]` S
+- [x] **1.3 Switch to `main` & prune merged local branches** `[AI]` S
   - Checkout `main`, pull latest, and delete merged local feature branches (`feat/phase-2-1-to-2-10` through `feat/v1.2-auto-sync-onboarding` once merged).
-  - Done when: `git branch` is clean with `main` up to date with `origin/main`. *(Already-merged local phase branches pruned and local `main` fast-forwarded to `origin/main`; switch to `main` and remove `feat/v1.2-auto-sync-onboarding` once `1.2` merges.)*
+  - Done when: `git branch` is clean with `main` up to date with `origin/main`.
 
 ---
 
@@ -30,9 +30,9 @@ Goal: get the already-verified local v1.2 commit (`ebe8089`) onto `main` and liv
 
 Goal: turn on real multi-device sync and replace the unsigned `v1.0.0` APK with a signed build.
 
-- [ ] **2.1 Provision Cloudflare D1 `cue-sync` database** `[YOU]` S
+- [x] **2.1 Provision Cloudflare D1 `cue-sync` database** `[YOU]` S
   - Run `npx wrangler d1 create cue-sync`, apply `crates/cue-api/migrations/0001_sync.sql`, add the `[[d1_databases]]` binding to `crates/cue-api/wrangler.toml`, commit via PR, and confirm `Deploy` pushes the updated Worker.
-  - Done when: `/api/sync/*` endpoints respond against the live D1 database.
+  - Done when: `/api/sync/*` endpoints respond against the live D1 database. *(Created `cue-sync` `f7a23217-2423-4cbe-906f-1abc73011b45` in APAC, applied `0001_sync.sql`, and bound `SYNC_DB` in `crates/cue-api/wrangler.toml`.)*
 - [ ] **2.2 Live two-device E2EE sync test** `[YOU]` M
   - Open `https://cue-app-d2i.pages.dev` on two real devices (e.g., laptop + phone). Enable sync on Device A, pair Device B (QR or `XXXX-XXXX` code), mark an episode watched on A, verify debounced auto-sync (`~15 s`) and quiet status badge update on B upon focus/open, then test device revocation and **Delete remote sync group**.
   - Done when: both devices converge with zero plaintext on D1 and revocation blocks the removed device.
@@ -49,7 +49,7 @@ Goal: turn on real multi-device sync and replace the unsigned `v1.0.0` APK with 
 
 Goal: finalize public branding, announce Cue respectfully, and turn on personal monitoring alarms.
 
-- [ ] **3.1 Trademark & brand decision** `[YOU]` M
+- [x] **3.1 Trademark & brand decision** `[YOU]` M
   - Review [`docs/legal-check.md`](../docs/legal-check.md) (existing `"Cue: TV & Movie Tracker"` on iOS, `"Cue"` by *Signalcaster* on Google Play, and Class 9/42 `"CUE"` marks). Run a regional trademark search if submitting to app stores or monetizing; decide whether to keep `"Cue"` for non-commercial open-source/PWA use or adopt a distinctive backup name.
   - Record the decision in `docs/decisions/0006-branding.md`.
   - Done when: `0006-branding.md` is written and committed.
