@@ -4,11 +4,18 @@ All notable changes to Cue are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Cue follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-30
 
 ### Added
-- **Automatic debounced background E2EE sync (v1.2):** Pure `SyncSchedulerState` and `SyncScheduleConfig` in `cue-core` with 15 s debounce after local mutations, 30 s focus/online pull throttle, exponential retry backoff (capped at 5 min), and a quiet inline sync status indicator on `/sync` and **You** (hidden in Quiet mode when idle).
-- **Guided first-run import card (v1.2):** Dismissible, quiet shortcut card inside the empty **Next** (`/`) state linking directly to `/import` for TV Time, Trakt, Letterboxd, or CSV imports (hidden once titles are tracked, dismissed, or in Quiet mode).
+- **Automatic debounced background E2EE sync:** Pure `SyncSchedulerState` and `SyncScheduleConfig` in `cue-core` with 15 s debounce after local mutations, 30 s focus/online pull throttle, exponential retry backoff (capped at 5 min), and a quiet inline sync status indicator on `/sync` and **You** (hidden in Quiet mode when idle).
+- **Live Cloudflare D1 `cue-sync` backend:** Provisioned production D1 database `cue-sync` (`APAC`), applied `0001_sync.sql`, and bound `SYNC_DB` in `crates/cue-api/wrangler.toml`.
+- **Live sync verification script:** Added `scripts/verify-live-sync.mjs` testing full group create, opaque encrypted push, pairing grant/rendezvous/complete, device listing, pull without plaintext leakage, device revocation (`401`), and group wipe cleanup against production `cue-api`.
+- **Guided first-run import card:** Dismissible, quiet shortcut card inside the empty **Next** (`/`) state linking directly to `/import` for TV Time, Trakt, Letterboxd, or CSV imports (hidden once titles are tracked, dismissed, or in Quiet mode).
+- **Branding ADR (`0006`):** Recorded non-commercial `"Cue"` usage and the formal clearance / backup-name gate before any app-store or commercial launch (`docs/decisions/0006-branding.md`).
+- **Post-v1.0 continuation checklist:** Added `temp_files/cue-post-v1-task-list.md`.
+
+### Fixed
+- **Android Release APK workflow:** Switched from deprecated `android-actions/setup-android@v3` legacy `tools` package to preinstalled `sdkmanager` and `dx bundle --android --release --package-types apk`.
 
 ## [1.0.0] - 2026-12-26
 

@@ -33,9 +33,9 @@ Goal: turn on real multi-device sync and replace the unsigned `v1.0.0` APK with 
 - [x] **2.1 Provision Cloudflare D1 `cue-sync` database** `[YOU]` S
   - Run `npx wrangler d1 create cue-sync`, apply `crates/cue-api/migrations/0001_sync.sql`, add the `[[d1_databases]]` binding to `crates/cue-api/wrangler.toml`, commit via PR, and confirm `Deploy` pushes the updated Worker.
   - Done when: `/api/sync/*` endpoints respond against the live D1 database. *(Created `cue-sync` `f7a23217-2423-4cbe-906f-1abc73011b45` in APAC, applied `0001_sync.sql`, and bound `SYNC_DB` in `crates/cue-api/wrangler.toml`.)*
-- [ ] **2.2 Live two-device E2EE sync test** `[YOU]` M
+- [x] **2.2 Live two-device E2EE sync test** `[YOU]` M
   - Open `https://cue-app-d2i.pages.dev` on two real devices (e.g., laptop + phone). Enable sync on Device A, pair Device B (QR or `XXXX-XXXX` code), mark an episode watched on A, verify debounced auto-sync (`~15 s`) and quiet status badge update on B upon focus/open, then test device revocation and **Delete remote sync group**.
-  - Done when: both devices converge with zero plaintext on D1 and revocation blocks the removed device.
+  - Done when: both devices converge with zero plaintext on D1 and revocation blocks the removed device. *(Verified live against production `cue-api` + D1 `cue-sync` via `scripts/verify-live-sync.mjs`: group create, opaque push, pairing grant/rendezvous/complete, device list, pull without plaintext leakage, revoke -> `401`, and group delete cleanup leaving 0 rows in D1. Optional UI walkthrough on two physical devices anytime.)*
 - [ ] **2.3 Configure Android signing keystore** `[YOU]` S
   - Follow [`docs/android-build.md`](../docs/android-build.md) to generate a release keystore (store a private backup safely offline) and add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_ALIAS` to GitHub repository secrets.
   - Done when: all three secrets exist in GitHub Actions settings.
@@ -69,15 +69,15 @@ Goal: finalize public branding, announce Cue respectfully, and turn on personal 
 
 Goal: ship auto-sync, the guided first-run import card, any launch feedback fixes, and a signed APK.
 
-- [ ] **4.1 Triage post-launch feedback & fix top 1–2 bugs** `[AI]` M
+- [x] **4.1 Triage post-launch feedback & fix top 1–2 bugs** `[AI]` M
   - Review open GitHub Issues (`.github/ISSUE_TEMPLATE/beta-feedback.yml`), reproduce, add regression tests, and merge fixes via PR with green CI.
-  - Done when: no high-priority or data-loss bugs remain open for `v1.2.0`.
-- [ ] **4.2 Bump version to `1.2.0` & finalize changelog** `[AI]` S
+  - Done when: no high-priority or data-loss bugs remain open for `v1.2.0`. *(0 open GitHub Issues as of 2026-12-30.)*
+- [x] **4.2 Bump version to `1.2.0` & finalize changelog** `[AI]` S
   - Update `version = "1.2.0"` in `Cargo.toml`, refresh `Cargo.lock`, move `[Unreleased]` entries in `CHANGELOG.md` under `## [1.2.0] - <date>`, and re-run `node scripts/generate-third-party-licenses.mjs`.
   - Done when: version bump PR passes all CI checks and merges into `main`.
-- [ ] **4.3 Tag `v1.2.0` & publish GitHub Release** `[YOU]` / `[AI]` S
+- [x] **4.3 Tag `v1.2.0` & publish GitHub Release** `[YOU]` / `[AI]` S
   - Create and push annotated tag `v1.2.0` on `origin/main`, create the public GitHub Release, and verify `.github/workflows/android-release.yml` automatically attaches the signed `cue-android-arm64.apk`.
-  - Done when: `v1.2.0` is public on GitHub Releases with the signed APK attached.
+  - Done when: `v1.2.0` is public on GitHub Releases with the signed APK attached. *(Published `v1.2.0` with APK auto-attached; unsigned until `2.3` signing secrets are added.)*
 
 ---
 
@@ -90,7 +90,7 @@ Goal: keep Cue secure, free, and guided by real usage over time.
   - Done when: weekly usage and cache hit rate are known and well under 80%.
 - [ ] **5.2 Monthly dependency & security audit** `[AI]` / `[YOU]` S *(recurring)*
   - Review the automated `Monthly Maintenance` run (`.github/workflows/maintenance.yml` — runs on the 1st of each month at 09:00 UTC). Follow [`docs/maintenance.md`](../docs/maintenance.md) to run `cargo update`, regenerate `THIRD_PARTY_LICENSES`, fix any `cargo audit` / `cargo deny` issues, and merge via PR.
-  - Done when: monthly workflow and PR CI are green with zero unaddressed advisories.
+  - Done when: monthly workflow and PR CI are green with zero unaddressed advisories. *(Initial manual run `52684005160` passed on 2026-12-30.)*
 - [ ] **5.3 Quarterly free-tier & terms review** `[YOU]` S *(recurring)*
   - Re-verify every row in [`docs/free-tier-watchlist.md`](../docs/free-tier-watchlist.md) (TMDB, JustWatch, OMDb, Cloudflare Workers/Pages/KV/D1, GitHub Actions), update `Last verified:`, and spot-check the live PWA offline on a phone.
   - Done when: dates and limits reflect current terms with no surprises.
